@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { api, conParametros } from '../api/cliente';
 import { useCatalogo } from '../stores/catalogo';
+import { CupoNoConfirmado, conConfirmacionDeCupo } from '../stores/confirmacionCupo';
 import { aIsoFecha, dinero, fechaLarga, sumarDias } from '../utils/formato';
 import Icono from '../components/Icono.vue';
 import ModalCobro from '../components/ModalCobro.vue';
@@ -151,23 +152,27 @@ async function cobrarAmpliacion({ pagos }) {
     const e = editando.value;
     errorCobro.value = '';
     guardando.value = true;
+    let cobrada = null;
 
     try {
-        const datos = await api.post(`reservas/${e.id}/ampliacion`, {
+        const datos = await conConfirmacionDeCupo((aceptados) => api.post(`reservas/${e.id}/ampliacion`, {
             personas: Number(e.personas),
             pagos,
-        });
+            sobrecupo_aceptado: aceptados,
+        }));
+        cobrada = datos.venta;
 
         const otrosCambios = e.producto_id !== e.original.producto_id
             || e.hora !== e.original.hora
             || (e.nombre_cliente || '') !== (e.original.cliente || '');
 
         if (otrosCambios) {
-            await api.put(`reservas/${e.id}`, {
+            await conConfirmacionDeCupo((aceptados) => api.put(`reservas/${e.id}`, {
                 producto_id: e.producto_id,
                 hora: e.hora,
                 nombre_cliente: e.nombre_cliente || null,
-            });
+                sobrecupo_aceptado: aceptados,
+            }));
         }
 
         cobrando.value = false;
@@ -175,7 +180,21 @@ async function cobrarAmpliacion({ pagos }) {
         ticketAmpliacion.value = datos.venta;
         cargar();
     } catch (err) {
-        errorCobro.value = err.listaErrores?.[0] || err.message;
+        const motivo = err instanceof CupoNoConfirmado
+            ? 'el horario no tiene lugar y no se confirmó'
+            : err.listaErrores?.[0] || err.message;
+
+        if (cobrada) {
+            // Las personas ya se cobraron; solo faltó mover u otro cambio.
+            cobrando.value = false;
+            editando.value = null;
+            ticketAmpliacion.value = cobrada;
+            error.value = `Se cobró la ampliación, pero no se aplicó el resto del cambio: ${motivo}.`;
+            setTimeout(() => (error.value = ''), 8000);
+        } else {
+            errorCobro.value = err instanceof CupoNoConfirmado ? `No se cobró: ${motivo}.` : motivo;
+        }
+        cargar();
     } finally {
         guardando.value = false;
     }
@@ -187,19 +206,22 @@ async function guardarEdicion() {
     guardando.value = true;
 
     try {
-        await api.put(`reservas/${e.id}`, {
+        await conConfirmacionDeCupo((aceptados) => api.put(`reservas/${e.id}`, {
             producto_id: e.producto_id,
             personas: Number(e.personas),
             hora: e.hora,
             nombre_cliente: e.nombre_cliente || null,
-        });
+            sobrecupo_aceptado: aceptados,
+        }));
 
         editando.value = null;
         aviso.value = 'Reservación actualizada.';
         setTimeout(() => (aviso.value = ''), 4000);
         cargar();
     } catch (err) {
-        errorEdicion.value = err.listaErrores?.[0] || err.message;
+        errorEdicion.value = err instanceof CupoNoConfirmado
+            ? 'No se movió: el horario no tiene lugar y no se confirmó.'
+            : err.listaErrores?.[0] || err.message;
     } finally {
         guardando.value = false;
     }
@@ -207,12 +229,14 @@ async function guardarEdicion() {
 
 async function aplicar(id, cambios, mensaje) {
     try {
-        await api.put(`reservas/${id}`, cambios);
+        await conConfirmacionDeCupo((aceptados) => api.put(`reservas/${id}`, { ...cambios, sobrecupo_aceptado: aceptados }));
         aviso.value = mensaje;
         setTimeout(() => (aviso.value = ''), 4000);
         cargar();
     } catch (e) {
-        error.value = e.listaErrores?.[0] || e.message;
+        error.value = e instanceof CupoNoConfirmado
+            ? 'No se movió: el horario no tiene lugar y no se confirmó.'
+            : e.listaErrores?.[0] || e.message;
         setTimeout(() => (error.value = ''), 6000);
         cargar();
     }

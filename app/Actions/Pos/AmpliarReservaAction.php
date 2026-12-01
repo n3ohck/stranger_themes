@@ -6,8 +6,10 @@ use App\Actions\VentaAction;
 use App\Models\Apertura;
 use App\Models\Producto;
 use App\Models\Reserva;
+use App\Models\Sucursal;
 use App\Models\Venta;
 use App\Models\VentaProducto;
+use App\Support\Tienda\ConfirmacionCupo;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -67,10 +69,23 @@ class AmpliarReservaAction extends RegistrarVentaAction
         ];
     }
 
-    public function ampliar(Reserva $reserva, int $personas, array $pagos, Apertura $apertura): Venta
+    public function ampliar(Reserva $reserva, int $personas, array $pagos, Apertura $apertura, array $aceptados = []): Venta
     {
         $cotizacion = $this->cotizar($reserva, $personas);
         $this->validarPagos($pagos, $cotizacion['total']);
+
+        // Subir personas también puede pasar del cupo: cada recorrido afectado se
+        // revisa con su nuevo total, sin contarse a sí mismo.
+        ConfirmacionCupo::exigir(
+            Sucursal::findOrFail($reserva->sucursal_id),
+            $cotizacion['reservas']->map(fn (Reserva $r) => [
+                'producto_id' => $r->producto_id,
+                'inicio' => $r->fecha,
+                'personas' => (int) $r->cantidad_personas + $cotizacion['extra'],
+            ])->all(),
+            $aceptados,
+            $cotizacion['reservas']->pluck('id')->all()
+        );
 
         $original = $reserva->venta;
         $linea = $cotizacion['linea'];

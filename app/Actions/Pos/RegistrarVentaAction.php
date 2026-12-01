@@ -10,8 +10,10 @@ use App\Models\Producto;
 use App\Models\Reserva;
 use App\Models\Venta;
 use App\Models\VentaPago;
+use App\Models\Sucursal;
 use App\Models\VentaProducto;
 use App\Support\ReglaDescuento;
+use App\Support\Tienda\ConfirmacionCupo;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -49,6 +51,7 @@ class RegistrarVentaAction
         $subtotal = $lineas->sum('subtotal');
 
         $this->validarPagos($datos['pagos'] ?? [], $totalNeto);
+        $this->revisarCupo($lineas, $datos['sobrecupo_aceptado'] ?? []);
 
         $venta = Venta::create([
             'user_id' => $this->user->id,
@@ -76,6 +79,24 @@ class RegistrarVentaAction
         $this->crearPagos($venta, $datos['pagos'] ?? [], $totalNeto);
 
         return $venta->fresh(['productos.producto', 'pagos', 'reservaciones.producto', 'sucursal', 'user']);
+    }
+
+    /**
+     * Antes de escribir nada: si algún horario se pasa del cupo o junta grupos en
+     * un recorrido de un solo grupo, el cajero tiene que haberlo confirmado viendo
+     * quién está. Ver ConfirmacionCupo.
+     */
+    private function revisarCupo(Collection $lineas, array $aceptados): void
+    {
+        $tramos = $lineas->flatMap(fn (array $linea) => collect($linea['reservaciones'])->map(fn ($r) => [
+            'producto_id' => $r['producto_id'] ?? $linea['producto']->id,
+            'inicio' => $r['fecha'] . ' ' . $r['hora'],
+            'personas' => $r['personas'] ?? $linea['cantidad'],
+        ]))->all();
+
+        if ($tramos !== []) {
+            ConfirmacionCupo::exigir(Sucursal::findOrFail($this->sucursalId), $tramos, $aceptados);
+        }
     }
 
     /**

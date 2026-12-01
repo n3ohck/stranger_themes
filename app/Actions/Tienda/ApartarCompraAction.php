@@ -102,6 +102,10 @@ class ApartarCompraAction
         $vence = $vence && $vence->isFuture() && $vence->lt($limite) ? $vence : $limite;
 
         return DB::transaction(function () use ($producto, $sucursal, $personas, $tramos, $precio, $vence) {
+            // Sin el candado, dos clientes (o un cliente y el mostrador) que eligen
+            // el mismo horario a la vez pasaban los dos la revisión.
+            Disponibilidad::bloquear($sucursal->id);
+
             if (! Disponibilidad::tramosConCupo($sucursal, $tramos, $personas)) {
                 throw ValidationException::withMessages([
                     'hora' => 'Ese horario se acaba de llenar. Elige otro, por favor.',

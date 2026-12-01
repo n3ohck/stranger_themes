@@ -34,6 +34,7 @@ class Producto extends Model
         'sucursal_id',
         'tours',
         'capacidad',
+        'un_grupo_por_horario',
         'duracion_minutos',
         'visible_en_tienda'
     ];
@@ -50,6 +51,7 @@ class Producto extends Model
         'existencia' => 'integer',
         'tours' => 'array',
         'capacidad' => 'integer',
+        'un_grupo_por_horario' => 'boolean',
         'duracion_minutos' => 'integer',
         'visible_en_tienda' => 'boolean'
     ];

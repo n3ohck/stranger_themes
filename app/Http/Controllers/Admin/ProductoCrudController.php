@@ -168,8 +168,15 @@ class ProductoCrudController extends CrudController
                 'name' => 'capacidad',
                 'type' => 'number',
                 'label' => 'Capacidad por horario',
-                'hint' => 'Máximo de participantes que caben en una sesión. Cada horario es exclusivo del grupo que lo reserva.',
+                'hint' => 'Máximo de participantes que caben en una sesión, sumando todos los grupos.',
                 'attributes' => ['placeholder' => 'Ej. 8', 'class' => 'form-control', 'min' => 1],
+                'wrapper' => ['class' => 'form-group col-md-4'],
+            ],
+            [
+                'name' => 'un_grupo_por_horario',
+                'type' => 'checkbox',
+                'label' => 'Un grupo por horario',
+                'hint' => 'Para salas de escape: si una salida ya tiene gente, la tienda en línea no la vende a otro grupo y el punto de venta pide confirmación antes de juntarlos. Sin marcar, los grupos comparten la salida hasta llenar la capacidad. En un paquete cuenta la de cada recorrido.',
                 'wrapper' => ['class' => 'form-group col-md-4'],
             ],
             [

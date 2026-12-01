@@ -19,8 +19,9 @@ use Illuminate\Support\Facades\Auth;
  *
  * A diferencia de la tienda, aquí el cupo no bloquea: un horario con gente se
  * sigue vendiendo (entran grupos distintos juntos) y se puede pasar de la
- * capacidad cuando el grupo sí cabe. Se devuelve la ocupación para que el cajero
- * lo vea y decida.
+ * capacidad cuando el grupo sí cabe. Se devuelve la ocupación y quién la ocupa
+ * para que el cajero lo vea; pasarse o juntar grupos en un recorrido de un solo
+ * grupo pide confirmación (ConfirmacionCupo).
  */
 class DisponibilidadController extends Controller
 {
@@ -65,6 +66,9 @@ class DisponibilidadController extends Controller
                     'libre' => $porInicio->has($hora),
                     'ocupados' => $tramo['ocupados'] ?? 0,
                     'capacidad' => $tramo['capacidad'] ?? null,
+                    // Para que el cajero vea a quién juntaría antes de elegir la hora.
+                    'un_grupo' => $tramo['un_grupo'] ?? false,
+                    'grupos' => $tramo['grupos'] ?? [],
                     'tramos' => $porInicio->get($hora)['tramos'] ?? [],
                 ];
             })->values(),

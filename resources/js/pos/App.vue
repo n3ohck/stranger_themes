@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useSesion } from './stores/sesion';
 import { dinero, horaCorta } from './utils/formato';
 import Icono from './components/Icono.vue';
+import ModalSobrecupo from './components/ModalSobrecupo.vue';
 
 const sesion = useSesion();
 const route = useRoute();
@@ -77,5 +78,8 @@ function salir() {
             </div>
             <RouterView v-else />
         </main>
+
+        <!-- Confirmación de sobrecupo: una sola para venta, reservas y ampliaciones. -->
+        <ModalSobrecupo />
     </div>
 </template>

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useCatalogo } from '../stores/catalogo';
 import { useCarrito } from '../stores/carrito';
+import { CupoNoConfirmado, conConfirmacionDeCupo } from '../stores/confirmacionCupo';
 import { dinero } from '../utils/formato';
 import TarjetaProducto from '../components/TarjetaProducto.vue';
 import LineaCarrito from '../components/LineaCarrito.vue';
@@ -56,7 +57,9 @@ async function cobrar({ pagos }) {
     errorCobro.value = '';
 
     try {
-        const venta = await carrito.cobrar(pagos);
+        // Si mientras se armaba la venta alguien compró en línea esos horarios, el
+        // servidor responde 409 con quién está y aquí se le pregunta al cajero.
+        const venta = await conConfirmacionDeCupo((aceptados) => carrito.cobrar(pagos, aceptados));
         cobrando.value = false;
         carritoAbierto.value = false;
         // El ticket se imprime solo; el aviso sustituye la confirmación que
@@ -66,6 +69,13 @@ async function cobrar({ pagos }) {
         clearTimeout(temporizadorAviso);
         temporizadorAviso = setTimeout(() => { avisoVenta.value = null; }, 4000);
     } catch (e) {
+        if (e instanceof CupoNoConfirmado) {
+            // Se refrescan los horarios para que el cajero vea la ocupación real.
+            carrito.lineas.forEach((l) => l.recorridos.forEach((_, i) => carrito.cargarHorarios(l.uid, i)));
+            errorCobro.value = 'No se cobró. Cierra este cuadro y elige otro horario, o vuelve a cobrar para juntarlos.';
+            return;
+        }
+
         errorCobro.value = e.listaErrores?.[0] || e.message || 'No se pudo registrar la venta.';
     }
 }

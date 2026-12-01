@@ -15,6 +15,7 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use App\Support\Tienda\ConfirmacionCupo;
 use Illuminate\Validation\ValidationException;
 
 class VentaController extends Controller
@@ -139,7 +140,7 @@ class VentaController extends Controller
             'pagos.*.tipo' => ['required', 'in:efectivo,tarjeta,transferencia'],
             'pagos.*.monto' => ['required', 'numeric', 'min:0'],
             'pagos.*.referencia' => ['nullable', 'string', 'max:255'],
-        ]);
+        ] + ConfirmacionCupo::reglas());
 
         if ($error = $this->rechazoAmpliacion($reserva)) {
             return $error;
@@ -156,7 +157,7 @@ class VentaController extends Controller
         $pagos = collect($datos['pagos'])->filter(fn ($p) => (float) $p['monto'] > 0)->values()->all();
 
         $venta = DB::transaction(fn () => (new AmpliarReservaAction(Auth::user()))
-            ->ampliar($reserva, (int) $datos['personas'], $pagos, $apertura));
+            ->ampliar($reserva, (int) $datos['personas'], $pagos, $apertura, $datos['sobrecupo_aceptado'] ?? []));
 
         return response()->json([
             'message' => 'Ampliación cobrada.',

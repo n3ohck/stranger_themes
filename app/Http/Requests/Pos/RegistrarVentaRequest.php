@@ -36,6 +36,7 @@ class RegistrarVentaRequest extends FormRequest
             'pagos.*.referencia' => ['nullable', 'string', 'max:255'],
 
             'cliente.nombre' => ['nullable', 'string', 'max:255'],
+        ] + \App\Support\Tienda\ConfirmacionCupo::reglas() + [
             'cliente.telefono' => ['nullable', 'string', 'max:50'],
             'cliente.email' => ['nullable', 'email', 'max:255'],
         ];

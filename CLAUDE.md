@@ -242,10 +242,16 @@ SPA de Vue pública, enlazada desde strangerthemes.com. Diseño alineado al del 
    `capacidad` de cada recorrido. En línea solo se ofrece un horario donde el grupo
    completo cabe en todos sus tramos, y se muestra cuántos lugares quedan
    (`Disponibilidad::paraProducto(..., $personas)` y `tramosConCupo()`).
-   **En mostrador el cupo no bloquea**: se meten grupos distintos al mismo horario y
-   se puede pasar de la capacidad (llegan 10 niños a un recorrido de 8 que sí
-   caben); el POS solo avisa. Para eso `paraProducto()` recibe `$personas = null`.
-   Antes la regla era un grupo por horario; el negocio la cambió.
+   **En mostrador el cupo no bloquea, pero pide confirmación**: se pueden meter
+   grupos distintos al mismo horario y pasarse de la capacidad (llegan 10 niños a
+   un recorrido de 8 que sí caben), pero solo si el cajero lo confirma viendo
+   quién está (`ConfirmacionCupo`, ver reglas del POS). Para eso `paraProducto()`
+   recibe `$personas = null`.
+   **`productos.un_grupo_por_horario`** (salas de escape): con alguien en la salida,
+   la tienda ya no la vende (le quedan 0 lugares) y el POS pide confirmación aunque
+   el grupo quepa. En un paquete cuenta la casilla de cada recorrido.
+   Nació del empalme del 27-nov-2026: la tienda llenó Cuarentena 19:00 (4 + 4) y el
+   POS metió un festejo de 9 encima; el único aviso era un "8/8" de 10 px.
 2. **La cadencia de salidas la define cada sucursal, día por día**
    (`horarios[].intervalo_minutos`). Una sucursal saca recorridos cada 30 minutos y
    otra cada hora. `Disponibilidad` es la única fuente: de ahí leen la tienda, el
@@ -388,15 +394,39 @@ entran por `/pos`, **no** por `/admin`.
    cortesía que cubren el importe completo; `pagos` es `present|array`, no
    `required|min:1`, y `validarPagos` sale temprano cuando el total es cero.
 12. **En la lista de reservas se puede mover, bajar personas y cambiar recorrido,
-   y la venta NO se toca** (sin reembolso). Mover no valida cupo ni ocupación: se
-   puede juntar un grupo con otro o pasarse de la capacidad. La agenda muestra por
-   horario las personas de cada recorrido contra su cupo.
+   y la venta NO se toca** (sin reembolso). Mover a otra hora o recorrido pasa por
+   `ConfirmacionCupo`: se puede juntar grupos o pasarse de la capacidad, pero con
+   confirmación. Bajar personas o corregir el nombre no pregunta. La agenda
+   muestra por horario las personas de cada recorrido contra su cupo.
    **Subir personas se cobra** (`AmpliarReservaAction`): es una venta nueva del
    turno ligada a la original por `ventas.venta_original_id`, al precio por persona
    que se cobró en la venta original (con su descuento). En un paquete se suben
    todos sus recorridos y se cobra el paquete. `ReservaController@actualizar`
    rechaza subir personas sin pasar por ahí. Cancelar una ampliación devuelve el
    dinero en el corte pero no baja las personas: eso se ajusta a mano.
+
+### Sobrecupo: el servidor pregunta, el cajero confirma
+
+Vender, mover, cambiar de recorrido y ampliar llaman a
+`App\Support\Tienda\ConfirmacionCupo::exigir()` **antes de escribir**. Si algún
+horario se pasa del cupo, o es de un solo grupo y ya hay alguien, responde 409
+con `sobrecupo` (quién está: nombre, personas y si es mostrador, en línea o
+pagando en línea). El POS muestra `ModalSobrecupo` y reintenta con
+`sobrecupo_aceptado` = lo que el cajero vio (`ocupados`, `personas`). La
+confirmación solo vale si no llegó más gente ni creció el grupo: si cambió, se
+vuelve a preguntar. Al elegir una hora sin lugar el carrito pregunta de una vez
+y guarda lo aceptado en el recorrido. Toda petición nueva del POS que meta gente
+en un horario debe pasar por `conConfirmacionDeCupo()`.
+
+`Disponibilidad::bloquear()` toma el candado de la fila de la sucursal antes de
+revisar cupo (POS y `ApartarCompraAction`): sin él, una venta de mostrador y un
+apartado simultáneos pasaban los dos la revisión. Es la misma fila que bloquea
+`tomarFolio()`.
+
+`tests/Feature/EmpalmesTest.php` intenta empalmar por cada camino (incidente,
+confirmación vieja, sala de un grupo, paquete, cliente pagando, pago tardío,
+mover, ampliar). Crea sus datos y usa una pasarela falsa: se puede correr contra
+una copia de producción (`DB_DATABASE=stranger_prod vendor/bin/phpunit --filter EmpalmesTest`).
 
 ### Subida de comprobantes: el campo se tiene que llamar `imagen`
 

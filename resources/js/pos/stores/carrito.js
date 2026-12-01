@@ -31,10 +31,20 @@ function recorridosDe(producto) {
         fecha: hoy(),
         hora: '',
         horarios: [],
+        // Lo que el cajero confirmó al elegir una hora sin lugar; viaja con la venta.
+        aceptado: null,
         intervalo: 30,
         cargandoHorarios: false,
         avisoHorarios: '',
     }));
+}
+
+/** El grupo entra sin pasarse del cupo ni juntarse en un recorrido de un solo grupo. */
+function cabe(horario, personas) {
+    const ocupados = horario.ocupados || 0;
+    if (horario.un_grupo && ocupados > 0) return false;
+
+    return !horario.capacidad || ocupados + personas <= horario.capacidad;
 }
 
 /**
@@ -189,11 +199,16 @@ export const useCarrito = defineStore('carrito', {
 
                 recorrido.fecha = fecha;
                 recorrido.hora = '';
+                recorrido.aceptado = null;
                 this.cargarHorarios(uid, i);
             });
         },
 
-        elegirHorario(uid, indice, inicio) {
+        /**
+         * @param aceptado  Confirmación del cajero si la hora no tenía lugar
+         *                  (ver confirmacionCupo). null si el grupo cabe.
+         */
+        elegirHorario(uid, indice, inicio, aceptado = null) {
             const linea = this.lineas.find((l) => l.uid === uid);
             const recorrido = linea?.recorridos[indice];
             if (!recorrido) return;
@@ -201,13 +216,17 @@ export const useCarrito = defineStore('carrito', {
             const horario = recorrido.horarios.find((h) => h.inicio === inicio);
             if (!horario || !horario.libre || chocaConOtro(linea, indice, inicio)) return;
 
+            if (recorrido.hora !== inicio) recorrido.aceptado = aceptado;
             recorrido.hora = inicio;
             this.sugerirSiguientes(linea, indice);
         },
 
         quitarHorario(uid, indice) {
             const recorrido = this.lineas.find((l) => l.uid === uid)?.recorridos[indice];
-            if (recorrido) recorrido.hora = '';
+            if (recorrido) {
+                recorrido.hora = '';
+                recorrido.aceptado = null;
+            }
         },
 
         /**
@@ -223,8 +242,10 @@ export const useCarrito = defineStore('carrito', {
                 if (recorrido.hora || !anterior.hora || recorrido.fecha !== anterior.fecha) return;
 
                 const minimo = minutos(anterior.hora) + (anterior.intervalo || 30);
+                // Solo se sugiere una hora donde el grupo cabe: una llena se puede
+                // elegir a mano, pero con confirmación, nunca por sugerencia.
                 const sugerido = recorrido.horarios.find(
-                    (h) => h.libre && minutos(h.inicio) >= minimo && !chocaConOtro(linea, i, h.inicio)
+                    (h) => h.libre && cabe(h, linea.cantidad) && minutos(h.inicio) >= minimo && !chocaConOtro(linea, i, h.inicio)
                 );
 
                 if (!sugerido) return;
@@ -335,11 +356,18 @@ export const useCarrito = defineStore('carrito', {
             });
         },
 
-        async cobrar(pagos) {
+        /**
+         * @param aceptados  Confirmaciones de sobrecupo que el cajero dio en el
+         *                   diálogo al cobrar, además de las que dio al elegir hora.
+         */
+        async cobrar(pagos, aceptados = []) {
             this.guardando = true;
 
             try {
+                const alElegir = this.lineas.flatMap((l) => l.recorridos.map((r) => r.aceptado).filter(Boolean));
+
                 const carga = {
+                    sobrecupo_aceptado: [...alElegir, ...aceptados],
                     items: this.lineas.map((linea) => ({
                         producto_id: linea.producto.id,
                         cantidad: linea.cantidad,

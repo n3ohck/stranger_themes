@@ -10,6 +10,7 @@ use App\Scopes\SucursalFilterScope;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Calcula qué horarios se pueden vender y cuántos lugares les quedan.
@@ -27,6 +28,11 @@ use Illuminate\Support\Collection;
  * Un paquete ocupa un tramo por cada recorrido que incluye, encadenados uno tras
  * otro. En línea solo se ofrece una hora de inicio si el grupo cabe en TODOS sus
  * tramos y terminan antes del cierre.
+ *
+ * Un recorrido con `un_grupo_por_horario` (las salas de escape) no se comparte:
+ * en cuanto una salida tiene gente le quedan cero lugares para la tienda. En
+ * mostrador sigue sin bloquear, pero excesos() le dice al POS qué grupos hay para
+ * que el cajero confirme antes de juntarlos o de pasarse del cupo.
  */
 class Disponibilidad
 {
@@ -132,22 +138,29 @@ class Disponibilidad
             return false;
         }
 
-        $capacidades = Producto::query()
+        $productos = Producto::query()
             ->withoutGlobalScope(SucursalFilterScope::class)
             ->whereIn('id', collect($tramos)->pluck('producto_id')->unique())
-            ->pluck('capacidad', 'id');
+            ->get(['id', 'capacidad', 'un_grupo_por_horario'])
+            ->keyBy('id');
 
-        return collect($tramos)->every(function ($tramo) use ($sucursal, $capacidades, $personas, $ignorarPendiente) {
-            $capacidad = (int) ($capacidades[$tramo['producto_id']] ?? 0);
+        return collect($tramos)->every(function ($tramo) use ($sucursal, $productos, $personas, $ignorarPendiente) {
+            $producto = $productos->get($tramo['producto_id']);
+            $capacidad = (int) optional($producto)->capacidad;
+            $unGrupo = (bool) optional($producto)->un_grupo_por_horario;
 
-            if ($capacidad <= 0) {
+            if ($capacidad <= 0 && ! $unGrupo) {
                 return true;
             }
 
             $ocupacion = self::ocupacion($sucursal, [$tramo['producto_id']], Carbon::parse($tramo['inicio']), $ignorarPendiente);
-            $ocupados = $ocupacion[$tramo['producto_id'] . '|' . $tramo['inicio']] ?? 0;
+            $ocupados = ($ocupacion[$tramo['producto_id'] . '|' . $tramo['inicio']] ?? self::VACIO)['personas'];
 
-            return $ocupados + $personas <= $capacidad;
+            if ($unGrupo && $ocupados > 0) {
+                return false;
+            }
+
+            return $capacidad <= 0 || $ocupados + $personas <= $capacidad;
         });
     }
 
@@ -182,63 +195,198 @@ class Disponibilidad
         return $recorridos->values()->map(function (Producto $recorrido, int $i) use ($inicio, $intervalo, $ocupacion) {
             $cuando = $inicio->copy()->addMinutes($intervalo * $i)->format('Y-m-d H:i:s');
 
+            $ocupado = $ocupacion[$recorrido->id . '|' . $cuando] ?? self::VACIO;
+
             return [
                 'producto_id' => $recorrido->id,
                 'producto' => $recorrido->descripcion,
                 'inicio' => $cuando,
                 'capacidad' => $recorrido->capacidad ? (int) $recorrido->capacidad : null,
-                'ocupados' => $ocupacion[$recorrido->id . '|' . $cuando] ?? 0,
+                'un_grupo' => (bool) $recorrido->un_grupo_por_horario,
+                'ocupados' => $ocupado['personas'],
+                'grupos' => $ocupado['grupos'],
             ];
         })->all();
     }
 
-    /** Lugares del tramo más lleno; null si ninguno tiene capacidad capturada. */
+    /**
+     * Lugares del tramo más lleno; null si ninguno tiene capacidad capturada.
+     * Un tramo de un solo grupo que ya tiene gente cuenta como lleno.
+     */
     private static function lugaresDe(array $tramos): ?int
     {
         $lugares = collect($tramos)
-            ->filter(fn ($tramo) => $tramo['capacidad'])
-            ->map(fn ($tramo) => $tramo['capacidad'] - $tramo['ocupados']);
+            ->filter(fn ($tramo) => $tramo['capacidad'] || ($tramo['un_grupo'] && $tramo['ocupados'] > 0))
+            ->map(fn ($tramo) => $tramo['un_grupo'] && $tramo['ocupados'] > 0
+                ? 0
+                : $tramo['capacidad'] - $tramo['ocupados']);
 
         return $lugares->isEmpty() ? null : max(0, $lugares->min());
     }
 
     /**
-     * Personas que ya ocupan cada horario, por clave "producto|fecha hora": reservas
-     * confirmadas más los apartados de compras web que aún están en proceso de pago.
+     * Tramos donde el grupo no cabe: se pasaría de la capacidad, o el recorrido es
+     * de un solo grupo y ya hay otro. Cada exceso trae los grupos que ya están,
+     * para que el cajero vea a quién juntaría antes de confirmar.
      *
-     * @return array<string, int>
+     * @param  array  $tramos  [['producto_id' => int, 'inicio' => 'Y-m-d H:i:s', 'personas' => int], ...]
+     *                         Tramos repetidos (dos líneas al mismo horario) se suman.
+     * @param  array  $ignorarReservas  Reservaciones que no cuentan como ocupación: la
+     *                         que se está moviendo o ampliando, que no choca consigo misma.
+     * @return array<int, array{producto_id: int, producto: string, inicio: string, capacidad: ?int, un_grupo: bool, ocupados: int, personas: int, grupos: array}>
      */
-    private static function ocupacion(Sucursal $sucursal, array $productoIds, CarbonInterface $fecha, ?int $ignorarPendiente = null): array
+    public static function excesos(Sucursal $sucursal, array $tramos, array $ignorarReservas = []): array
     {
+        $pedidos = collect($tramos)
+            ->map(fn ($t) => [
+                'producto_id' => (int) $t['producto_id'],
+                'inicio' => Carbon::parse($t['inicio'])->format('Y-m-d H:i:s'),
+                'personas' => max(1, (int) $t['personas']),
+            ])
+            ->groupBy(fn ($t) => $t['producto_id'] . '|' . $t['inicio'])
+            ->map(fn ($grupo) => $grupo->first() + ['total' => $grupo->sum('personas')]);
+
+        if ($pedidos->isEmpty()) {
+            return [];
+        }
+
+        $productos = Producto::query()
+            ->withoutGlobalScope(SucursalFilterScope::class)
+            ->whereIn('id', $pedidos->pluck('producto_id')->unique())
+            ->get()
+            ->keyBy('id');
+
+        $excesos = [];
+
+        // preserveKeys: la llave "producto|inicio" es la misma de ocupacion().
+        foreach ($pedidos->groupBy(fn ($t) => substr($t['inicio'], 0, 10), true) as $dia => $delDia) {
+            $ocupacion = self::ocupacion(
+                $sucursal,
+                $delDia->pluck('producto_id')->unique()->values()->all(),
+                Carbon::parse($dia),
+                null,
+                $ignorarReservas
+            );
+
+            foreach ($delDia as $clave => $pedido) {
+                $producto = $productos->get($pedido['producto_id']);
+
+                if (! $producto) {
+                    continue;
+                }
+
+                $ocupado = $ocupacion[$clave] ?? self::VACIO;
+                $capacidad = $producto->capacidad ? (int) $producto->capacidad : null;
+                $unGrupo = (bool) $producto->un_grupo_por_horario;
+
+                $sePasa = $capacidad && $ocupado['personas'] + $pedido['total'] > $capacidad;
+                $junta = $unGrupo && $ocupado['personas'] > 0;
+
+                if ($sePasa || $junta) {
+                    $excesos[] = [
+                        'producto_id' => $producto->id,
+                        'producto' => $producto->descripcion,
+                        'inicio' => $pedido['inicio'],
+                        'capacidad' => $capacidad,
+                        'un_grupo' => $unGrupo,
+                        'ocupados' => $ocupado['personas'],
+                        'personas' => $pedido['total'],
+                        'grupos' => $ocupado['grupos'],
+                    ];
+                }
+            }
+        }
+
+        return $excesos;
+    }
+
+    /** Ocupación de un horario sin nadie. */
+    private const VACIO = ['personas' => 0, 'grupos' => []];
+
+    /**
+     * Quién ocupa cada horario, por clave "producto|fecha hora": reservas
+     * confirmadas más los apartados de compras web que aún están en proceso de
+     * pago. Cada grupo trae nombre, personas y de dónde viene, para que el POS
+     * pueda decirle al cajero a quién juntaría.
+     *
+     * @return array<string, array{personas: int, grupos: array<int, array{nombre: string, personas: int, origen: string}>}>
+     */
+    private static function ocupacion(
+        Sucursal $sucursal,
+        array $productoIds,
+        CarbonInterface $fecha,
+        ?int $ignorarPendiente = null,
+        array $ignorarReservas = []
+    ): array {
         $desde = $fecha->copy()->startOfDay();
         $hasta = $fecha->copy()->endOfDay();
         $porClave = [];
 
+        $sumar = function (string $clave, int $personas, string $nombre, string $origen) use (&$porClave) {
+            $porClave[$clave] ??= self::VACIO;
+            $porClave[$clave]['personas'] += $personas;
+            $porClave[$clave]['grupos'][] = ['nombre' => $nombre, 'personas' => $personas, 'origen' => $origen];
+        };
+
         Reserva::query()
             ->withoutGlobalScope(SucursalFilterScope::class)
+            ->with(['venta' => fn ($query) => $query->withoutGlobalScope(SucursalFilterScope::class)->select('id', 'origen', 'user_id')])
             ->where('sucursal_id', $sucursal->id)
             ->whereIn('producto_id', $productoIds)
             ->where('estado', 'confirmada')
             ->whereBetween('fecha', [$desde, $hasta])
-            ->get(['producto_id', 'fecha', 'cantidad_personas'])
-            ->each(function ($reserva) use (&$porClave) {
-                $clave = $reserva->producto_id . '|' . Carbon::parse($reserva->fecha)->format('Y-m-d H:i:s');
-                $porClave[$clave] = ($porClave[$clave] ?? 0) + max(1, (int) $reserva->cantidad_personas);
+            ->when($ignorarReservas, fn ($query) => $query->whereNotIn('id', $ignorarReservas))
+            ->get(['id', 'producto_id', 'fecha', 'cantidad_personas', 'nombre_cliente', 'venta_id'])
+            ->each(function ($reserva) use ($sumar) {
+                $sumar(
+                    $reserva->producto_id . '|' . Carbon::parse($reserva->fecha)->format('Y-m-d H:i:s'),
+                    max(1, (int) $reserva->cantidad_personas),
+                    $reserva->nombre_cliente ?: 'Sin nombre',
+                    self::esEnLinea($reserva->venta) ? 'en línea' : 'mostrador'
+                );
             });
 
         CompraPendiente::query()
             ->vigentes()
             ->where('sucursal_id', $sucursal->id)
             ->when($ignorarPendiente, fn ($query) => $query->where('id', '!=', $ignorarPendiente))
-            ->get(['id', 'horarios', 'personas'])
-            ->each(function (CompraPendiente $pendiente) use (&$porClave) {
+            ->get(['id', 'horarios', 'personas', 'nombre'])
+            ->each(function (CompraPendiente $pendiente) use ($sumar) {
                 foreach ($pendiente->horarios ?? [] as $tramo) {
-                    $clave = $tramo['producto_id'] . '|' . $tramo['inicio'];
-                    $porClave[$clave] = ($porClave[$clave] ?? 0) + max(1, (int) $pendiente->personas);
+                    $sumar(
+                        $tramo['producto_id'] . '|' . $tramo['inicio'],
+                        max(1, (int) $pendiente->personas),
+                        $pendiente->nombre ?: 'Cliente en línea',
+                        'pagando en línea'
+                    );
                 }
             });
 
         return $porClave;
+    }
+
+    /**
+     * Toma el candado de la sucursal hasta que termine la transacción en curso.
+     *
+     * Revisar el cupo y escribir la reserva son dos pasos: sin candado, una venta
+     * de mostrador y un apartado de la tienda que llegan al mismo tiempo pasan los
+     * dos la revisión y se empalman. Todo lo que revisa cupo y luego aparta o
+     * vende lo llama primero, así que se forman en fila por sucursal. Es la misma
+     * fila que bloquea Sucursal::tomarFolio(), así que no agrega otro orden de
+     * candados.
+     */
+    public static function bloquear(int $sucursalId): void
+    {
+        DB::table('sucursales')->where('id', $sucursalId)->lockForUpdate()->first(['id']);
+    }
+
+    /**
+     * Las ventas en línea anteriores a la columna `origen` se reconocen por el
+     * usuario 1, con el que siempre se registraron.
+     */
+    private static function esEnLinea($venta): bool
+    {
+        return $venta && ($venta->origen === 'web' || (int) $venta->user_id === 1);
     }
 
     /**

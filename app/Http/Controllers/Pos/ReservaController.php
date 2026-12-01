@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\Producto;
 use App\Models\Reserva;
 use App\Models\Sucursal;
+use App\Support\Tienda\ConfirmacionCupo;
 use App\Support\Tienda\Disponibilidad;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class ReservaController extends Controller
@@ -188,7 +190,7 @@ class ReservaController extends Controller
             'personas' => ['nullable', 'integer', 'min:1'],
             'producto_id' => ['nullable', 'integer', 'exists:productos,id'],
             'nombre_cliente' => ['nullable', 'string', 'max:255'],
-        ], [
+        ] + ConfirmacionCupo::reglas(), [
             'hora.date_format' => 'La hora debe tener formato HH:MM.',
         ]);
 
@@ -209,9 +211,6 @@ class ReservaController extends Controller
             ($datos['fecha'] ?? $actual->toDateString()) . ' ' . ($datos['hora'] ?? $actual->format('H:i'))
         );
 
-        // Sin tope de cupo ni de grupos: en mostrador un horario se comparte entre
-        // grupos y se puede pasar de la capacidad cuando la gente sí cabe. El cupo
-        // solo lo respeta el sitio web.
         $personas = $datos['personas'] ?? (int) $reserva->cantidad_personas;
 
         // Subir personas se cobra: pasa por VentaController::ampliarReserva, que
@@ -222,12 +221,34 @@ class ReservaController extends Controller
             ]);
         }
 
-        $reserva->update([
+        // Mover a otra hora o a otro recorrido puede juntar grupos o pasar del cupo.
+        // En mostrador se permite, pero el cajero lo confirma viendo quién está.
+        // Bajar personas o corregir el nombre no mete a nadie, así que no pregunta.
+        $cambiaDeHorario = (int) $producto->id !== (int) $reserva->producto_id
+            || $destino->format('Y-m-d H:i') !== $actual->format('Y-m-d H:i');
+
+        $guardar = fn () => $reserva->update([
             'producto_id' => $producto->id,
             'fecha' => $destino,
             'cantidad_personas' => $personas,
             'nombre_cliente' => $datos['nombre_cliente'] ?? $reserva->nombre_cliente,
         ]);
+
+        if (! $cambiaDeHorario) {
+            $guardar();
+        } else {
+            // Revisión y escritura bajo el mismo candado de la sucursal.
+            DB::transaction(function () use ($reserva, $producto, $destino, $personas, $datos, $guardar) {
+                ConfirmacionCupo::exigir(
+                    Sucursal::findOrFail($reserva->sucursal_id),
+                    [['producto_id' => $producto->id, 'inicio' => $destino, 'personas' => $personas]],
+                    $datos['sobrecupo_aceptado'] ?? [],
+                    [$reserva->id]
+                );
+
+                $guardar();
+            });
+        }
 
         return response()->json([
             'message' => 'Reservación actualizada.',

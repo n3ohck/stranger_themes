@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { chocaConOtro, useCarrito } from '../stores/carrito';
 import { useCatalogo } from '../stores/catalogo';
+import { aceptacionDe, useConfirmacionCupo } from '../stores/confirmacionCupo';
 import { dinero, fechaCorta } from '../utils/formato';
 import { etiquetaRango } from '../../shared/precio';
 import Icono from './Icono.vue';
@@ -13,6 +14,7 @@ const props = defineProps({
 
 const carrito = useCarrito();
 const catalogo = useCatalogo();
+const confirmacion = useConfirmacionCupo();
 
 const abierta = ref(true);
 const errorDescuento = ref('');
@@ -58,27 +60,71 @@ function alternar(indice) {
     elegido.value = abierto.value === indice ? -1 : indice;
 }
 
-function elegirHorario(indice, inicio) {
-    carrito.elegirHorario(props.linea.uid, indice, inicio);
+/**
+ * Elegir una hora donde el grupo no cabe (o que es de un solo grupo y ya tiene
+ * gente) pide confirmación mostrando quién está. Lo aceptado viaja con la venta;
+ * si al cobrar la ocupación cambió, el servidor vuelve a preguntar.
+ */
+async function elegirHorario(indice, inicio) {
+    const recorrido = props.linea.recorridos[indice];
+    const h = recorrido.horarios.find((x) => x.inicio === inicio);
+    const exceso = h && recorrido.hora !== inicio ? excesoDe(recorrido, h) : null;
+
+    if (exceso && !(await confirmacion.pedir([exceso]))) return;
+
+    carrito.elegirHorario(props.linea.uid, indice, inicio, exceso ? aceptacionDe(exceso) : null);
     // Se cierra y pasa al siguiente que falte.
     elegido.value = null;
 }
 
-/**
- * Ocupación de un horario: los que ya van y si con este grupo se pasa del cupo.
- * En mostrador no bloquea; solo se avisa para que el cajero lo decida.
- */
-function cupoDe(h) {
-    if (!h.capacidad) return null;
+/** El horario no tiene lugar para nadie más. */
+function lleno(h) {
+    return (h.capacidad && (h.ocupados || 0) >= h.capacidad) || (h.un_grupo && h.ocupados > 0);
+}
 
-    const total = (h.ocupados || 0) + props.linea.cantidad;
+/** Lo que el servidor rechazaría si este grupo entra a esa hora, o null si cabe. */
+function excesoDe(recorrido, h) {
+    const ocupados = h.ocupados || 0;
+    const sePasa = h.capacidad && ocupados + props.linea.cantidad > h.capacidad;
+    const junta = h.un_grupo && ocupados > 0;
+
+    if (!sePasa && !junta) return null;
 
     return {
-        texto: `${h.ocupados || 0}/${h.capacidad}`,
-        sePasa: total > h.capacidad,
-        ayuda: total > h.capacidad
-            ? `Ya van ${h.ocupados || 0}; con este grupo serían ${total} de ${h.capacidad}`
-            : `Ya van ${h.ocupados || 0} de ${h.capacidad}`,
+        producto_id: recorrido.producto_id,
+        producto: recorrido.nombre,
+        inicio: `${recorrido.fecha} ${h.inicio}:00`,
+        hora: h.inicio,
+        capacidad: h.capacidad,
+        un_grupo: !!h.un_grupo,
+        ocupados,
+        personas: props.linea.cantidad,
+        grupos: h.grupos || [],
+    };
+}
+
+/**
+ * Ocupación de un horario: los que ya van y si con este grupo se pasa del cupo.
+ * En mostrador no bloquea, pero un horario sin lugar se marca en rojo como
+ * "Lleno" y elegirlo pide confirmación.
+ */
+function cupoDe(h) {
+    const ocupados = h.ocupados || 0;
+    if (!h.capacidad && !h.un_grupo) return null;
+
+    const total = ocupados + props.linea.cantidad;
+    const sePasa = (h.capacidad && total > h.capacidad) || (h.un_grupo && ocupados > 0);
+    const grupos = (h.grupos || []).map((g) => `${g.nombre} (${g.personas})`).join(', ');
+
+    return {
+        lleno: lleno(h),
+        texto: lleno(h) ? 'Lleno' : h.capacidad ? `${ocupados}/${h.capacidad}` : '',
+        sePasa,
+        ayuda: [
+            h.un_grupo ? 'Un grupo por horario.' : '',
+            ocupados ? `Ya van ${ocupados}${h.capacidad ? ` de ${h.capacidad}` : ''}: ${grupos}.` : '',
+            sePasa ? 'Elegirlo pide confirmación.' : '',
+        ].filter(Boolean).join(' '),
     };
 }
 
@@ -219,12 +265,16 @@ function chocaCon(indice, inicio) {
                                     v-for="h in recorrido.horarios" :key="h.inicio" type="button"
                                     class="flex flex-col items-center rounded border px-2 py-1.5 text-xs font-semibold transition"
                                     :class="recorrido.hora === h.inicio
-                                        ? 'border-acento-500 bg-acento-500 text-white'
+                                        ? (h.libre && cupoDe(h)?.sePasa ? 'border-sangre-500 bg-sangre-600 text-white' : 'border-acento-500 bg-acento-500 text-white')
                                         : !h.libre
                                             ? 'cursor-not-allowed border-noche-700 text-slate-600 line-through'
                                             : chocaCon(i, h.inicio)
                                                 ? 'cursor-not-allowed border-dashed border-noche-600 text-slate-600'
-                                                : 'border-noche-600 text-slate-200 hover:border-acento-500'"
+                                                : cupoDe(h)?.lleno
+                                                    ? 'border-sangre-500 bg-sangre-600/15 text-sangre-400 hover:bg-sangre-600/25'
+                                                    : cupoDe(h)?.sePasa
+                                                        ? 'border-amber-500/60 text-amber-300 hover:border-amber-400'
+                                                        : 'border-noche-600 text-slate-200 hover:border-acento-500'"
                                     :disabled="!h.libre || (!!chocaCon(i, h.inicio) && recorrido.hora !== h.inicio)"
                                     :title="!h.libre ? 'Esa salida ya pasó o no termina antes del cierre' : chocaCon(i, h.inicio) ? `A esa hora el grupo está en ${chocaCon(i, h.inicio)}` : cupoDe(h)?.ayuda"
                                     @click="elegirHorario(i, h.inicio)"
@@ -232,8 +282,10 @@ function chocaCon(indice, inicio) {
                                     <span>{{ h.etiqueta }}</span>
                                     <span
                                         v-if="h.libre && cupoDe(h) && h.ocupados"
-                                        class="tabular text-[10px] font-normal"
-                                        :class="recorrido.hora === h.inicio ? 'text-white/80' : cupoDe(h).sePasa ? 'text-amber-400' : 'text-slate-500'"
+                                        class="tabular text-[11px]"
+                                        :class="recorrido.hora === h.inicio
+                                            ? 'text-white/90'
+                                            : cupoDe(h).lleno ? 'font-bold uppercase text-sangre-400' : cupoDe(h).sePasa ? 'text-amber-400' : 'text-slate-500'"
                                     >{{ cupoDe(h).texto }}</span>
                                 </button>
                             </div>

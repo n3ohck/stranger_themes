@@ -35,11 +35,14 @@ export function borrarToken() {
  * pantallas puedan mostrarlos sin repetir la misma lógica de desempaquetado.
  */
 export class ErrorApi extends Error {
-    constructor(mensaje, estado, errores = {}) {
+    constructor(mensaje, estado, errores = {}, datos = null) {
         super(mensaje);
         this.name = 'ErrorApi';
         this.estado = estado;
         this.errores = errores;
+        // La respuesta completa, para errores que traen algo más que mensajes
+        // (el 409 de sobrecupo trae quién ocupa cada horario).
+        this.datos = datos;
     }
 
     get listaErrores() {
@@ -85,7 +88,8 @@ async function peticion(metodo, ruta, cuerpo = null, opciones = {}) {
         throw new ErrorApi(
             datos?.message || datos?.error || 'No se pudo completar la operación.',
             respuesta.status,
-            datos?.errors || {}
+            datos?.errors || {},
+            datos
         );
     }
 

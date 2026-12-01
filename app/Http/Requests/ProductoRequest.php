@@ -35,6 +35,7 @@ class ProductoRequest extends FormRequest
             // se exigen justo cuando el producto se pone a la venta en línea.
             'visible_en_tienda' => 'nullable|boolean',
             'capacidad' => 'nullable|integer|min:1|max:100|required_if:visible_en_tienda,1',
+            'un_grupo_por_horario' => 'nullable|boolean',
             'duracion_minutos' => 'nullable|integer|min:5|max:600|required_if:visible_en_tienda,1',
             'precios_por_personas' => ['nullable', function ($atributo, $valor, $falla) {
                 if ($error = self::errorEnRangos($valor)) {
