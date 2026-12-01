@@ -47,9 +47,12 @@ class VentaController extends Controller
         $sucursalId = Auth::user()->sucursal_id;
         $relaciones = ['productos.producto', 'pagos', 'reservaciones.producto', 'ventaOriginal'];
 
-        // Las que cuentan en este turno, con la misma regla del corte.
+        // Las que cuentan en este turno, con la misma regla del corte. Los importes
+        // del resumen salen de ResumenCorte para que cuadren con el precorte.
+        $ahora = Carbon::now();
+        $cuentaEnLinea = ResumenCorte::enLinea($apertura, $sucursalId, $ahora);
         $enLinea = Venta::query()
-            ->enLineaConVisitaEntre($sucursalId, ResumenCorte::inicioEnLinea($apertura, $sucursalId), Carbon::now())
+            ->enLineaConVisitaEntre($sucursalId, $cuentaEnLinea['desde'], $ahora)
             ->with($relaciones)
             ->get();
 
@@ -75,9 +78,7 @@ class VentaController extends Controller
                 'abierta_en' => (string) $apertura->created_at,
             ],
             'ventas' => $todas->map(fn (Venta $venta) => $this->presentar($venta))->values(),
-            'resumen' => $this->resumen($ventas) + [
-                'en_linea' => round((float) $enLinea->where('estatus', 'activo')->sum('total'), 2),
-                'en_linea_cantidad' => $enLinea->where('estatus', 'activo')->count(),
+            'resumen' => $this->resumenConEnLinea($this->resumen($ventas), $cuentaEnLinea) + [
                 'visitan_hoy' => $visitanHoy->where('estatus', 'activo')->count(),
             ],
         ]);
@@ -333,12 +334,29 @@ class VentaController extends Controller
         ];
     }
 
+    /**
+     * Vendido del turno igual que el corte: mostrador + en línea (lo cobrado, no
+     * ventas.total, que en el sitio anterior era el bruto) − en línea de cortes
+     * anteriores cancelado en este turno.
+     */
+    private function resumenConEnLinea(array $resumen, array $enLinea): array
+    {
+        return array_merge($resumen, [
+            'total' => round($resumen['total'] + $enLinea['monto'] - $enLinea['monto_cancelado'], 2),
+            'total_mostrador' => $resumen['total'],
+            'descuentos' => round($resumen['descuentos'] + $enLinea['descuentos'], 2),
+            'en_linea' => $enLinea['monto'],
+            'en_linea_cantidad' => $enLinea['cantidad'],
+            'en_linea_cancelado' => $enLinea['monto_cancelado'],
+        ]);
+    }
+
     private function resumenVacio(): array
     {
         return [
-            'cantidad' => 0, 'canceladas' => 0, 'total' => 0,
+            'cantidad' => 0, 'canceladas' => 0, 'total' => 0, 'total_mostrador' => 0,
             'efectivo' => 0, 'tarjeta' => 0, 'transferencia' => 0, 'descuentos' => 0,
-            'en_linea' => 0, 'en_linea_cantidad' => 0, 'visitan_hoy' => 0,
+            'en_linea' => 0, 'en_linea_cantidad' => 0, 'en_linea_cancelado' => 0, 'visitan_hoy' => 0,
         ];
     }
 }

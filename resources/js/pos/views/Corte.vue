@@ -89,7 +89,8 @@ function terminar() {
                 <section class="tarjeta p-4">
                     <h2 class="mb-3 text-sm font-bold uppercase tracking-wide text-slate-500">Resumen de ventas</h2>
 
-                    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <!-- Total vendido = mostrador + en línea, igual que el ticket del corte. -->
+                    <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
                         <div>
                             <p class="text-xs text-slate-500">Total vendido</p>
                             <p class="tabular text-xl font-bold text-slate-100">{{ dinero(precorte.ventas.total) }}</p>
@@ -106,11 +107,15 @@ function terminar() {
                             <p class="text-xs text-slate-500">Transferencia</p>
                             <p class="tabular text-xl font-bold text-slate-100">{{ dinero(precorte.ventas.transferencia) }}</p>
                         </div>
+                        <div title="Compras del sitio web cuya visita cae en este corte. No entran al cajón.">
+                            <p class="text-xs text-slate-500">En línea</p>
+                            <p class="tabular text-xl font-bold text-sky-400">{{ dinero(precorte.ventas.online) }}</p>
+                        </div>
                     </div>
 
                     <dl class="mt-4 space-y-1.5 border-t border-noche-700 pt-3 text-sm">
                         <div class="flex justify-between">
-                            <dt class="text-slate-500">Tickets del turno</dt>
+                            <dt class="text-slate-500">Tickets de mostrador</dt>
                             <dd class="tabular text-slate-200">{{ precorte.ventas.cantidad }}</dd>
                         </div>
                         <div v-if="precorte.ventas.canceladas" class="flex justify-between">
@@ -121,9 +126,13 @@ function terminar() {
                             <dt class="text-slate-500">Descuentos otorgados</dt>
                             <dd class="tabular text-emerald-400">−{{ dinero(precorte.ventas.descuentos) }}</dd>
                         </div>
-                        <div v-if="precorte.ventas.online" class="flex justify-between">
-                            <dt class="text-slate-500">Ventas en línea del periodo</dt>
-                            <dd class="tabular text-sky-400">{{ dinero(precorte.ventas.online) }}</dd>
+                        <div v-if="precorte.ventas.cantidad_en_linea" class="flex justify-between">
+                            <dt class="text-slate-500">Ventas en línea</dt>
+                            <dd class="tabular text-sky-400">{{ precorte.ventas.cantidad_en_linea }}</dd>
+                        </div>
+                        <div v-if="precorte.ventas.online_cancelado" class="flex justify-between">
+                            <dt class="text-slate-500">En línea de cortes anteriores, cancelado</dt>
+                            <dd class="tabular text-sangre-400">−{{ dinero(precorte.ventas.online_cancelado) }}</dd>
                         </div>
                     </dl>
                 </section>
@@ -148,6 +157,10 @@ function terminar() {
                         <div class="flex justify-between">
                             <dt class="text-slate-400">+ En línea</dt>
                             <dd class="tabular text-slate-200">{{ dinero(precorte.ventas.online) }}</dd>
+                        </div>
+                        <div v-if="precorte.ventas.online_cancelado" class="flex justify-between">
+                            <dt class="text-slate-400">− Cancelado en línea</dt>
+                            <dd class="tabular text-slate-200">{{ dinero(precorte.ventas.online_cancelado) }}</dd>
                         </div>
                         <div class="flex justify-between">
                             <dt class="text-slate-400">− Egresos</dt>

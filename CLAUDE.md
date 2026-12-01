@@ -341,9 +341,11 @@ entran por `/pos`, **no** por `/admin`.
    de fechas. Un turno que cruza la medianoche sigue siendo un turno.
    Las ventas en línea no tienen apertura y **cuentan el día de su visita, no el
    de la compra** (como los reportes del panel): el corte suma las de primera
-   visita entre el cierre del corte anterior de la sucursal y el corte actual
-   (`ResumenCorte::inicioEnLinea` + `Venta::enLineaConVisitaEntre`). No se usa el
+   visita entre el último cierre de corte de la sucursal y el corte actual
+   (`ResumenCorte::enLinea` + `Venta::enLineaConVisitaEntre`). No se usa el
    día calendario porque hay días con varios turnos y se contarían dos veces. El
+   "último cierre" es el anterior al corte, no a la apertura: con dos cajas
+   abiertas a la vez, la que cerraba después volvía a contar lo de la otra. El
    historial muestra esas más las que vienen más tarde hoy, sin botón de cancelar.
 3. **El corte lo calcula el servidor** (`App\Support\Caja\ResumenCorte`). El
    POS solo declara el efectivo contado; la diferencia contra lo esperado queda
@@ -351,8 +353,21 @@ entran por `/pos`, **no** por `/admin`.
    accesores de `Corte` y el listado y la vista "Ver corte" del panel, para que
    todos muestren lo mismo. Filtra por sucursal explícita: en el panel el usuario
    puede estar viendo otra. Ganancia = efectivo + tarjeta + transferencia + en
-   línea − egresos − pagos a empleados, sin el fondo. Las fechas del corte llevan
-   el día de la semana (`App\Support\Fechas` y su espejo `diaCorto()` en JS).
+   línea − en línea cancelado − egresos − pagos a empleados, sin el fondo. Las
+   fechas del corte llevan el día de la semana (`App\Support\Fechas` y su espejo
+   `diaCorto()` en JS).
+   **Total vendido (`cortes.total`) = mostrador + en línea (lo cobrado) − en línea
+   cancelado**, igual que guardaba la app anterior y que el Dashboard. Los tickets
+   se cuentan por separado (mostrador / en línea) y los descuentos suman los dos.
+   El POS nuevo guardó solo lo de mostrador de agosto a diciembre de 2026; la
+   migración `2026_12_01_160000` corrigió esos cortes. No sumes `total_online` al
+   mostrar: los cortes viejos ya lo traen.
+   **Una venta en línea cancelada después de su corte se resta en el corte del
+   turno en que se cancela** (`cortes.online_cancelado`); el corte cerrado no se
+   reescribe. Al recalcular un corte se toman las ventas en línea activas al
+   cierre (`Venta::activaAl`), así una cancelación posterior no lo cambia. Una
+   cancelada antes de que cierre el corte de su visita no se suma ni se resta.
+   CAJA no cambia: lo cobrado en línea nunca entra al efectivo esperado.
 4. **La regla de redondeo de descuentos** vive en `App\Support\ReglaDescuento`
    (autoridad) y su espejo en JavaScript en `resources/js/shared/descuento.js`, que
    comparten el POS y la tienda y solo sirve para mostrar el total antes de cobrar.

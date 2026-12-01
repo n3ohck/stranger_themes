@@ -21,6 +21,10 @@ class Venta extends Model
     |--------------------------------------------------------------------------
     */
 
+    /** Fecha de la primera reservación de la venta: el día que cuenta una venta en línea. */
+    private const PRIMERA_VISITA = '(select min(r.fecha) from reservas r'
+        . ' where r.venta_id = ventas.id and r.deleted_at is null)';
+
     public $search;
     protected $table = 'ventas';
     protected $primaryKey = 'id';
@@ -157,15 +161,47 @@ class Venta extends Model
      */
     public function scopeEnLineaConVisitaEntre($query, int $sucursalId, $desde, $hasta)
     {
-        $primeraVisita = '(select min(r.fecha) from ' . (new Reserva)->getTable() . ' r'
-            . ' where r.venta_id = ventas.id and r.deleted_at is null)';
-
         return $query
             ->withoutGlobalScope(SucursalFilterScope::class)
             ->where('sucursal_id', $sucursalId)
             ->where('origen', 'web')
-            ->whereRaw("{$primeraVisita} > ?", [Carbon::parse($desde)])
-            ->whereRaw("{$primeraVisita} <= ?", [Carbon::parse($hasta)]);
+            ->whereRaw(self::PRIMERA_VISITA . ' > ?', [Carbon::parse($desde)])
+            ->whereRaw(self::PRIMERA_VISITA . ' <= ?', [Carbon::parse($hasta)]);
+    }
+
+    /**
+     * Ventas del sitio web canceladas en la ventana (desde, hasta] que ya habían
+     * entrado activas en un corte cerrado: su primera visita es anterior a
+     * $contadaHasta, el cierre de ese corte. El corte de la ventana las resta.
+     *
+     * Las canceladas antes de que cierre el corte de su visita no se suman nunca
+     * (ese corte solo cuenta las activas), así que tampoco se restan: cada venta
+     * se suma y se resta una vez, o ninguna.
+     */
+    public function scopeEnLineaCanceladaEntre($query, int $sucursalId, $contadaHasta, $desde, $hasta)
+    {
+        return $query
+            ->withoutGlobalScope(SucursalFilterScope::class)
+            ->where('sucursal_id', $sucursalId)
+            ->where('origen', 'web')
+            ->where('estatus', 'cancelado')
+            ->where('fecha_cancelacion', '>', Carbon::parse($desde))
+            ->where('fecha_cancelacion', '<=', Carbon::parse($hasta))
+            ->whereRaw(self::PRIMERA_VISITA . ' <= ?', [Carbon::parse($contadaHasta)]);
+    }
+
+    /**
+     * Ventas que estaban activas en un momento dado: las activas y las canceladas
+     * después. Al recalcular un corte cerrado, una cancelación posterior no debe
+     * cambiar lo que el corte contó (se resta en el turno en que ocurre).
+     */
+    public function scopeActivaAl($query, $momento)
+    {
+        return $query->where(fn ($q) => $q
+            ->where('estatus', 'activo')
+            ->orWhere(fn ($cancelada) => $cancelada
+                ->where('estatus', 'cancelado')
+                ->where('fecha_cancelacion', '>', Carbon::parse($momento))));
     }
 
     public function scopeSearch($query, $search)

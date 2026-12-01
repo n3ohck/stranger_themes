@@ -51,19 +51,10 @@ class ResumenCorte
         $tarjeta = (float) $pagos->where('tipo', 'tarjeta')->sum('monto');
         $transferencia = (float) $pagos->where('tipo', 'transferencia')->sum('monto');
 
-        // Las ventas del sitio web no pasan por este cajón, pero se reportan en
-        // el corte porque el negocio las revisa junto con las del turno. Cuentan
-        // por la hora de su primera visita, no por cuándo se compraron.
-        $desdeEnLinea = self::inicioEnLinea($apertura, $sucursalId);
-        // Se suma lo cobrado en línea, no ventas.total: el sitio anterior guardaba
-        // ahí el total bruto (antes del descuento) y la tienda nueva el neto.
-        $online = (float) VentaPago::query()
-            ->where('tipo', 'online')
-            ->whereIn('venta_id', Venta::query()
-                ->enLineaConVisitaEntre($sucursalId, $desdeEnLinea, $hasta)
-                ->where('estatus', 'activo')
-                ->select('ventas.id'))
-            ->sum('monto');
+        // Las ventas del sitio web no pasan por este cajón, pero son venta del
+        // turno: entran al total vendido. Cuentan por la hora de su primera visita,
+        // no por cuándo se compraron.
+        $enLinea = self::enLinea($apertura, $sucursalId, $hasta);
 
         $salidas = self::salidas($apertura->id, $sucursalId, $desde, $hasta);
 
@@ -79,7 +70,14 @@ class ResumenCorte
 
         $fondoInicial = (float) $apertura->monto_apertura;
         $efectivoEsperado = $fondoInicial + $efectivoNeto - $salidas['egresos'] - $salidas['pagos_empleados'];
-        $ingresos = $efectivoNeto + $tarjeta + $transferencia + $online;
+        $totalMostrador = (float) $activas->sum('total');
+        $descuentosMostrador = (float) $activas->sum('descuento');
+        $online = $enLinea['monto'];
+        $onlineCancelado = $enLinea['monto_cancelado'];
+        // Lo cobrado en el turno, se cobre como se cobre. Las ventas en línea que
+        // ya entraron a un corte anterior y se cancelaron en este turno se restan
+        // aquí: el corte cerrado no se reescribe.
+        $ingresos = $efectivoNeto + $tarjeta + $transferencia + $online - $onlineCancelado;
 
         return [
             'apertura' => [
@@ -90,19 +88,27 @@ class ResumenCorte
             'periodo' => [
                 'desde' => $desde->toDateTimeString(),
                 'hasta' => $hasta->toDateTimeString(),
-                'en_linea_desde' => $desdeEnLinea->toDateTimeString(),
+                'en_linea_desde' => $enLinea['desde']->toDateTimeString(),
             ],
             'ventas' => [
+                // Tickets de mostrador; las ventas en línea se cuentan aparte.
                 'cantidad' => $activas->count(),
                 'canceladas' => $ventas->where('estatus', 'cancelado')->count(),
-                'total' => round((float) $activas->sum('total'), 2),
-                'descuentos' => round((float) $activas->sum('descuento'), 2),
+                'cantidad_en_linea' => $enLinea['cantidad'],
+                'canceladas_en_linea' => $enLinea['canceladas'],
+                // Total vendido = mostrador + en línea − en línea cancelado de cortes
+                // anteriores. Es lo que se guarda en cortes.total.
+                'total' => round($totalMostrador + $online - $onlineCancelado, 2),
+                'total_mostrador' => round($totalMostrador, 2),
+                'descuentos' => round($descuentosMostrador + $enLinea['descuentos'], 2),
+                'descuentos_en_linea' => round($enLinea['descuentos'], 2),
                 'efectivo' => round($efectivoNeto, 2),
                 'efectivo_recibido' => round($efectivoRecibido, 2),
                 'cambio_entregado' => round($cambioEntregado, 2),
                 'tarjeta' => round($tarjeta, 2),
                 'transferencia' => round($transferencia, 2),
                 'online' => round($online, 2),
+                'online_cancelado' => round($onlineCancelado, 2),
             ],
             'salidas' => $salidas + [
                 'total' => round($salidas['egresos'] + $salidas['pagos_empleados'], 2),
@@ -121,27 +127,91 @@ class ResumenCorte
     }
 
     /**
-     * Desde cuándo cuentan las ventas en línea de un turno: el cierre del corte
-     * anterior de la sucursal, o la apertura si es el primero.
+     * Desde cuándo cuentan las ventas en línea de un turno: el último cierre de
+     * corte de la sucursal antes de $hasta, o la apertura si no hay ninguno.
      *
      * No se usa el día calendario porque hay días con dos o tres turnos y la
      * venta se contaría en todos. Con cortes consecutivos cada venta en línea cae
      * en exactamente uno: el primero que se cierra después de su visita. Si la
      * caja cierra antes de una visita y ese día no se abre otra, la venta entra
      * en el siguiente corte de la sucursal.
+     *
+     * Se toma el último cierre antes de $hasta y no antes de que abriera esta
+     * caja: con dos cajas abiertas a la vez en la sucursal (o una que se quedó
+     * abierta días), la que cierra después volvía a contar las ventas en línea
+     * que ya había contado la otra.
      */
-    public static function inicioEnLinea(Apertura $apertura, int $sucursalId): Carbon
+    public static function inicioEnLinea(Apertura $apertura, int $sucursalId, $hasta = null): Carbon
     {
-        $abierta = Carbon::parse($apertura->created_at);
+        return self::cierreAnterior($apertura, $sucursalId, $hasta) ?? Carbon::parse($apertura->created_at);
+    }
 
-        $cierreAnterior = Corte::query()
+    /** Cierre del corte anterior de la sucursal, sin contar el de esta apertura. */
+    private static function cierreAnterior(Apertura $apertura, int $sucursalId, $hasta = null): ?Carbon
+    {
+        $cierre = Corte::query()
             ->withoutGlobalScope(SucursalFilterScope::class)
             ->where('sucursal_id', $sucursalId)
             ->where('apertura_id', '!=', $apertura->id)
-            ->where('fecha_final', '<=', $abierta)
+            ->where('fecha_final', '<', $hasta ? Carbon::parse($hasta) : Carbon::now())
             ->max('fecha_final');
 
-        return $cierreAnterior ? Carbon::parse($cierreAnterior) : $abierta;
+        return $cierre ? Carbon::parse($cierre) : null;
+    }
+
+    /**
+     * Ventas del sitio web que cuentan en un turno.
+     *
+     * El monto es lo cobrado (venta_pagos.monto tipo online), no ventas.total: el
+     * sitio anterior guardaba ahí el total bruto (antes del descuento) y la tienda
+     * nueva el neto.
+     *
+     * Se toman las que estaban activas en $hasta: al recalcular un corte cerrado,
+     * una cancelación posterior no cambia lo que ese corte contó. Esa cancelación
+     * se resta en el corte de la ventana en que ocurre (monto_cancelado), si la
+     * venta ya había entrado activa en un corte anterior.
+     *
+     * @return array{desde: Carbon, cantidad: int, monto: float, descuentos: float, canceladas: int, monto_cancelado: float}
+     */
+    public static function enLinea(Apertura $apertura, int $sucursalId, $hasta = null): array
+    {
+        $hasta = $hasta ? Carbon::parse($hasta) : Carbon::now();
+        $cierreAnterior = self::cierreAnterior($apertura, $sucursalId, $hasta);
+        $desde = $cierreAnterior ?? Carbon::parse($apertura->created_at);
+
+        $contadas = Venta::query()
+            ->enLineaConVisitaEntre($sucursalId, $desde, $hasta)
+            ->activaAl($hasta)
+            ->get(['ventas.id', 'ventas.descuento']);
+
+        // Sin un corte anterior no hay nada contado que restar.
+        $canceladas = $cierreAnterior
+            ? Venta::query()
+                ->enLineaCanceladaEntre($sucursalId, $cierreAnterior, $cierreAnterior, $hasta)
+                ->pluck('ventas.id')
+            : collect();
+
+        return [
+            'desde' => $desde,
+            'cantidad' => $contadas->count(),
+            'monto' => self::cobradoEnLinea($contadas->pluck('id')->all()),
+            'descuentos' => round((float) $contadas->sum('descuento'), 2),
+            'canceladas' => $canceladas->count(),
+            'monto_cancelado' => self::cobradoEnLinea($canceladas->all()),
+        ];
+    }
+
+    /** Lo cobrado en línea de unas ventas. */
+    public static function cobradoEnLinea(array $ventaIds): float
+    {
+        if (! $ventaIds) {
+            return 0.0;
+        }
+
+        return round((float) VentaPago::query()
+            ->where('tipo', 'online')
+            ->whereIn('venta_id', $ventaIds)
+            ->sum('monto'), 2);
     }
 
     /**
@@ -221,8 +291,9 @@ class ResumenCorte
         }
 
         $salidas = $corte->salidas();
-        $ingresos = (float) $corte->efectivo + (float) $corte->tarjeta
-            + (float) $corte->transferencia + (float) $corte->total_online;
+        $ingresos = $corte->ingresos();
+        $online = (float) $corte->total_online;
+        $onlineCancelado = (float) $corte->online_cancelado;
 
         $contado = (float) $corte->total_caja;
         $fondoInicial = $apertura ? (float) $apertura->monto_apertura : null;
@@ -236,11 +307,15 @@ class ResumenCorte
             'cajero' => optional($corte->user)->nombre_completo,
             'fecha_inicio' => (string) $corte->fecha_inicio,
             'fecha_final' => (string) $corte->fecha_final,
+            // Total vendido: mostrador + en línea − en línea cancelado de cortes
+            // anteriores. Los cortes anteriores al POS nuevo ya guardaban así el total.
             'total' => (float) $corte->total,
+            'total_mostrador' => round((float) $corte->total - $online + $onlineCancelado, 2),
             'efectivo' => (float) $corte->efectivo,
             'tarjeta' => (float) $corte->tarjeta,
             'transferencia' => (float) $corte->transferencia,
-            'online' => (float) $corte->total_online,
+            'online' => $online,
+            'online_cancelado' => $onlineCancelado,
             'fondo_inicial' => $fondoInicial,
             'egresos' => $salidas['egresos'],
             'pagos_empleados' => $salidas['pagos_empleados'],

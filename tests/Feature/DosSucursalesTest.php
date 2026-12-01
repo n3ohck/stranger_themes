@@ -141,16 +141,17 @@ class DosSucursalesTest extends TestCase
         // ── 13:00 Precorte y corte de cada sucursal ──────────────────────────
         $precorteA = $this->pos($tokenA, 'GET', 'caja/precorte')->assertOk()->json('precorte');
         $this->assertPrecorte($precorteA, [
-            'cantidad' => 3, 'canceladas' => 1, 'total' => 1060.0,
-            'efectivo' => 600.0, 'tarjeta' => 100.0, 'transferencia' => 360.0, 'online' => 400.0,
+            // Total vendido = 1060 de mostrador + 400 en línea, como la suma de formas de pago.
+            'cantidad' => 3, 'canceladas' => 1, 'cantidad_en_linea' => 1, 'total' => 1460.0,
+            'efectivo' => 600.0, 'tarjeta' => 100.0, 'transferencia' => 360.0, 'online' => 400.0, 'online_cancelado' => 0.0,
             'egresos' => 150.0, 'pagos_empleados' => 500.0,
             'efectivo_esperado' => 950.0, 'ingresos' => 1460.0, 'ganancia' => 810.0,
         ]);
 
         $precorteB = $this->pos($tokenB, 'GET', 'caja/precorte')->assertOk()->json('precorte');
         $this->assertPrecorte($precorteB, [
-            'cantidad' => 2, 'canceladas' => 0, 'total' => 450.0,
-            'efectivo' => 150.0, 'tarjeta' => 0.0, 'transferencia' => 300.0, 'online' => 450.0,
+            'cantidad' => 2, 'canceladas' => 0, 'cantidad_en_linea' => 1, 'total' => 900.0,
+            'efectivo' => 150.0, 'tarjeta' => 0.0, 'transferencia' => 300.0, 'online' => 450.0, 'online_cancelado' => 0.0,
             'egresos' => 80.0, 'pagos_empleados' => 300.0,
             'efectivo_esperado' => 270.0, 'ingresos' => 900.0, 'ganancia' => 520.0,
         ]);
@@ -160,8 +161,8 @@ class DosSucursalesTest extends TestCase
 
         $corteA = Corte::withoutGlobalScope(SucursalFilterScope::class)->where('sucursal_id', $this->a->id)->sole();
         $corteB = Corte::withoutGlobalScope(SucursalFilterScope::class)->where('sucursal_id', $this->b->id)->sole();
-        $this->assertEquals([1060.0, 400.0, 950.0], [(float) $corteA->total, (float) $corteA->total_online, (float) $corteA->total_caja]);
-        $this->assertEquals([450.0, 450.0, 270.0], [(float) $corteB->total, (float) $corteB->total_online, (float) $corteB->total_caja]);
+        $this->assertEquals([1460.0, 400.0, 950.0], [(float) $corteA->total, (float) $corteA->total_online, (float) $corteA->total_caja]);
+        $this->assertEquals([900.0, 450.0, 270.0], [(float) $corteB->total, (float) $corteB->total_online, (float) $corteB->total_caja]);
 
         // ── Panel: cada sucursal con sus números ─────────────────────────────
         $this->assertPanel($this->a, [
@@ -206,6 +207,99 @@ class DosSucursalesTest extends TestCase
             'fecha_pago' => Carbon::now(),
         ]);
         $this->assertSame($this->b->id, (int) $egreso->sucursal_id);
+    }
+
+    /**
+     * Las ventas en línea entran al total vendido del corte una sola vez:
+     * - una venta cancelada después de su corte se resta en el turno en que se
+     *   cancela, sin tocar el corte cerrado;
+     * - una cancelada antes de que cierre el corte de su visita no se suma ni se resta;
+     * - con dos cajas abiertas a la vez, la que cierra después no vuelve a contar lo
+     *   que ya contó la otra.
+     */
+    public function test_ventas_en_linea_en_el_corte_sin_saldos_dobles(): void
+    {
+        $otroCajeroA = $this->usuario('cajero2.prueba.a', $this->a, Roles::APP_USER);
+
+        $this->comprarEnLinea($this->a, $this->tourA, 2, '12:00', 'pi_corte_1');   // 400, cuenta en el primer corte
+        $this->comprarEnLinea($this->a, $this->tourA, 1, '18:00', 'pi_corte_2');   // 200, se cancela antes de su corte
+        $ventaEnLinea = fn (string $referencia) => \App\Models\Venta::withoutGlobalScope(SucursalFilterScope::class)
+            ->where('referencia_pago', $referencia)->sole();
+
+        // ── Dos cajas abiertas a la vez en A ────────────────────────────────
+        $this->viajarA('10:00');
+        $token = $this->login($this->cajeroA);
+        $this->pos($token, 'POST', 'caja/apertura', ['monto_apertura' => 1000])->assertStatus(201);
+        $this->vender($token, $this->tourA, 1, [['tipo' => 'efectivo', 'monto' => 200]], '14:00');
+
+        $this->viajarA('10:30');
+        $otroToken = $this->login($otroCajeroA);
+        $this->pos($otroToken, 'POST', 'caja/apertura', ['monto_apertura' => 300])->assertStatus(201);
+
+        $this->viajarA('13:00');
+        $token = $this->login($this->cajeroA);
+        $precorte = $this->pos($token, 'GET', 'caja/precorte')->assertOk()->json('precorte');
+        $this->assertPrecorte($precorte, [
+            'cantidad' => 1, 'canceladas' => 0, 'cantidad_en_linea' => 1, 'total' => 600.0,
+            'efectivo' => 200.0, 'tarjeta' => 0.0, 'transferencia' => 0.0, 'online' => 400.0, 'online_cancelado' => 0.0,
+            'egresos' => 0.0, 'pagos_empleados' => 0.0,
+            'efectivo_esperado' => 1200.0, 'ingresos' => 600.0, 'ganancia' => 600.0,
+        ]);
+        $primerCorte = $this->pos($token, 'POST', 'caja/corte', ['efectivo_contado' => 1200])->assertStatus(201)->json('corte');
+        $this->assertEquals([600.0, 200.0, 400.0], [$primerCorte['total'], $primerCorte['total_mostrador'], $primerCorte['online']]);
+
+        // La segunda caja estaba abierta antes de ese corte: antes contaba otra vez los 400.
+        $this->viajarA('13:30');
+        $otroToken = $this->login($otroCajeroA);
+        $precorteOtra = $this->pos($otroToken, 'GET', 'caja/precorte')->assertOk()->json('precorte');
+        $this->assertSame([0, 0.0], [$precorteOtra['ventas']['cantidad_en_linea'], (float) $precorteOtra['ventas']['online']]);
+        $this->pos($otroToken, 'POST', 'caja/corte', ['efectivo_contado' => 300])->assertStatus(201);
+
+        // ── 15:00 Se cancelan las dos ventas en línea ───────────────────────
+        // Como lo hacen el panel (VentaAction::cancelVentas) y el sitio (Disputas).
+        $this->viajarA('15:00');
+        foreach (['pi_corte_1', 'pi_corte_2'] as $referencia) {
+            $ventaEnLinea($referencia)->update(['estatus' => 'cancelado', 'fecha_cancelacion' => Carbon::now()]);
+        }
+
+        // ── 16:00 Nuevo turno: resta la que ya se había contado ─────────────
+        $this->viajarA('16:00');
+        $token = $this->login($this->cajeroA);
+        $this->pos($token, 'POST', 'caja/apertura', ['monto_apertura' => 1000])->assertStatus(201);
+        $this->vender($token, $this->tourA, 1, [['tipo' => 'tarjeta', 'monto' => 200]], '17:00');
+
+        $this->viajarA('20:00');
+        $token = $this->login($this->cajeroA);
+        $resumen = $this->pos($token, 'GET', 'ventas/turno')->assertOk()->json('resumen');
+        $this->assertEquals([-200.0, 200.0, 0.0, 400.0], [
+            (float) $resumen['total'], (float) $resumen['total_mostrador'], (float) $resumen['en_linea'], (float) $resumen['en_linea_cancelado'],
+        ], 'El historial vende lo mismo que el precorte.');
+
+        $precorte = $this->pos($token, 'GET', 'caja/precorte')->assertOk()->json('precorte');
+        $this->assertPrecorte($precorte, [
+            // pi_corte_2 (visita 18:00) se canceló antes de su corte: ni se suma ni se resta.
+            'cantidad' => 1, 'canceladas' => 0, 'cantidad_en_linea' => 0, 'total' => -200.0,
+            'efectivo' => 0.0, 'tarjeta' => 200.0, 'transferencia' => 0.0, 'online' => 0.0, 'online_cancelado' => 400.0,
+            'egresos' => 0.0, 'pagos_empleados' => 0.0,
+            'efectivo_esperado' => 1000.0, 'ingresos' => -200.0, 'ganancia' => -200.0,
+        ]);
+        $this->assertSame(1, $precorte['ventas']['canceladas_en_linea']);
+        $segundoCorte = $this->pos($token, 'POST', 'caja/corte', ['efectivo_contado' => 1000])->assertStatus(201)->json('corte');
+        $this->assertEquals([-200.0, 400.0, -200.0], [$segundoCorte['total'], $segundoCorte['online_cancelado'], $segundoCorte['ganancia']]);
+
+        // El corte cerrado no cambia, ni al reimprimirlo ni en el listado del panel.
+        $reimpreso = $this->pos($token, 'GET', "caja/corte/{$primerCorte['id']}/ticket")->assertOk()->json('corte');
+        $this->assertEquals([600.0, 400.0, 600.0, 1], [
+            $reimpreso['total'], $reimpreso['online'], $reimpreso['ganancia'], $reimpreso['detalle']['ventas']['cantidad_en_linea'],
+        ]);
+        $this->assertEquals('600.00', Corte::withoutGlobalScope(SucursalFilterScope::class)->find($primerCorte['id'])->ganancia);
+
+        // Un turno más: la cancelación ya se restó y no se vuelve a restar.
+        $this->viajarA('21:00');
+        $token = $this->login($this->cajeroA);
+        $this->pos($token, 'POST', 'caja/apertura', ['monto_apertura' => 1000])->assertStatus(201);
+        $precorte = $this->pos($token, 'GET', 'caja/precorte')->assertOk()->json('precorte');
+        $this->assertSame([0.0, 0.0], [(float) $precorte['ventas']['online'], (float) $precorte['ventas']['online_cancelado']]);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -680,11 +774,13 @@ class DosSucursalesTest extends TestCase
         $real = [
             'cantidad' => $precorte['ventas']['cantidad'],
             'canceladas' => $precorte['ventas']['canceladas'],
+            'cantidad_en_linea' => $precorte['ventas']['cantidad_en_linea'],
             'total' => (float) $precorte['ventas']['total'],
             'efectivo' => (float) $precorte['ventas']['efectivo'],
             'tarjeta' => (float) $precorte['ventas']['tarjeta'],
             'transferencia' => (float) $precorte['ventas']['transferencia'],
             'online' => (float) $precorte['ventas']['online'],
+            'online_cancelado' => (float) $precorte['ventas']['online_cancelado'],
             'egresos' => (float) $precorte['salidas']['egresos'],
             'pagos_empleados' => (float) $precorte['salidas']['pagos_empleados'],
             'efectivo_esperado' => (float) $precorte['caja']['efectivo_esperado'],

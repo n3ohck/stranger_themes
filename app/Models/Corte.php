@@ -41,7 +41,8 @@ class Corte extends Model
         'sucursal_id',
         'apertura_id',
         'fondo_final',
-        'total_online'
+        'total_online',
+        'online_cancelado'
     ];
     // protected $hidden = [];
     protected $dates = [
@@ -52,6 +53,7 @@ class Corte extends Model
 
     protected $casts = [
         'total_online' => 'float',
+        'online_cancelado' => 'float',
         'total' => 'float',
         'efectivo' => 'float',
         'tarjeta' => 'float',
@@ -174,12 +176,20 @@ class Corte extends Model
         return number_format(($this->attributes['efectivo'] - $this->total_egresos), 2, '.', '');
     }
 
+    /**
+     * Lo cobrado en el turno, se cobre como se cobre, menos las ventas en línea
+     * de cortes anteriores que se cancelaron en este turno.
+     */
+    public function ingresos(): float
+    {
+        return round((float) $this->attributes['efectivo'] + (float) $this->attributes['tarjeta']
+            + (float) ($this->attributes['transferencia'] ?? 0) + (float) ($this->attributes['total_online'] ?? 0)
+            - (float) ($this->attributes['online_cancelado'] ?? 0), 2);
+    }
+
     /** Igual que en el ticket: todo lo que entró menos egresos y pagos a empleados. */
     public function getGananciaAttribute()
     {
-        $ingresos = (float) $this->attributes['efectivo'] + (float) $this->attributes['tarjeta']
-            + (float) ($this->attributes['transferencia'] ?? 0) + (float) ($this->attributes['total_online'] ?? 0);
-
-        return number_format(ResumenCorte::ganancia($ingresos, $this->salidas()), 2, '.', '');
+        return number_format(ResumenCorte::ganancia($this->ingresos(), $this->salidas()), 2, '.', '');
     }
 }

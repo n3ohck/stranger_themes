@@ -46,11 +46,15 @@ function imprimir() {
                     <p class="my-1.5 border-t border-dashed border-black"></p>
                     <p class="font-bold uppercase">Ventas</p>
 
+                    <!-- Mostrador y en línea por separado; el total vendido incluye las dos. -->
                     <div class="flex justify-between">
-                        <span>Tickets</span><span>{{ corte.detalle?.ventas?.cantidad ?? '-' }}</span>
+                        <span>Tickets mostrador</span><span>{{ corte.detalle?.ventas?.cantidad ?? '-' }}</span>
                     </div>
                     <div v-if="corte.detalle?.ventas?.canceladas" class="flex justify-between">
                         <span>Canceladas</span><span>{{ corte.detalle.ventas.canceladas }}</span>
+                    </div>
+                    <div v-if="corte.detalle?.ventas?.cantidad_en_linea || corte.online > 0" class="flex justify-between">
+                        <span>Ventas en línea</span><span>{{ corte.detalle?.ventas?.cantidad_en_linea ?? '-' }}</span>
                     </div>
                     <div v-if="corte.detalle?.ventas?.descuentos" class="flex justify-between">
                         <span>Descuentos</span><span>-{{ dinero(corte.detalle.ventas.descuentos) }}</span>
@@ -66,12 +70,15 @@ function imprimir() {
                     <div class="flex justify-between"><span>Tarjeta</span><span>{{ dinero(corte.tarjeta) }}</span></div>
                     <div class="flex justify-between"><span>Transferencia</span><span>{{ dinero(corte.transferencia) }}</span></div>
                     <div v-if="corte.online > 0" class="flex justify-between"><span>En línea</span><span>{{ dinero(corte.online) }}</span></div>
+                    <div v-if="corte.online_cancelado > 0" class="flex justify-between">
+                        <span>- Cancel. en línea</span><span>{{ dinero(corte.online_cancelado) }}</span>
+                    </div>
 
                     <!-- El panel muestra este mismo bloque (admin/corte/ticket.blade.php). -->
                     <p class="my-1.5 border-t border-dashed border-black"></p>
                     <p class="font-bold uppercase">Ganancia</p>
 
-                    <div class="flex justify-between"><span>Ingresos</span><span>{{ dinero(corte.ingresos) }}</span></div>
+                    <div class="flex justify-between"><span>Total vendido</span><span>{{ dinero(corte.ingresos) }}</span></div>
                     <div class="flex justify-between">
                         <span>- Egresos</span><span>{{ dinero(corte.egresos) }}</span>
                     </div>

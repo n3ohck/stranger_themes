@@ -134,6 +134,9 @@ async function verTicket(venta) {
                 <div class="tarjeta p-3">
                     <p class="text-xs uppercase tracking-wide text-slate-500">Vendido</p>
                     <p class="tabular text-lg font-bold text-slate-100">{{ dinero(resumen.total) }}</p>
+                    <p v-if="resumen.en_linea || resumen.en_linea_cancelado" class="text-xs text-slate-500">
+                        Mostrador {{ dinero(resumen.total_mostrador) }}
+                    </p>
                 </div>
                 <div class="tarjeta p-3">
                     <p class="text-xs uppercase tracking-wide text-slate-500">Efectivo</p>
@@ -150,6 +153,9 @@ async function verTicket(venta) {
                         <span v-if="resumen.en_linea_cantidad" class="text-sm font-normal text-slate-500">
                             · {{ resumen.en_linea_cantidad }}
                         </span>
+                    </p>
+                    <p v-if="resumen.en_linea_cancelado" class="text-xs text-sangre-400">
+                        Canceladas de otros cortes −{{ dinero(resumen.en_linea_cancelado) }}
                     </p>
                     <p v-if="resumen.visitan_hoy" class="text-xs text-sky-400">
                         {{ resumen.visitan_hoy }} {{ resumen.visitan_hoy === 1 ? 'viene' : 'vienen' }} hoy

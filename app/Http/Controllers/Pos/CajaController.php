@@ -106,6 +106,7 @@ class CajaController extends Controller
                 'tarjeta' => $precorte['ventas']['tarjeta'],
                 'transferencia' => $precorte['ventas']['transferencia'],
                 'total_online' => $precorte['ventas']['online'],
+                'online_cancelado' => $precorte['ventas']['online_cancelado'],
                 'total_caja' => $request->input('efectivo_contado'),
                 'fondo_final' => $request->input('fondo_final') ?? 0,
                 'fecha_inicio' => $apertura->created_at,

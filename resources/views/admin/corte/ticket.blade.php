@@ -71,9 +71,12 @@
                         <div class="sep"></div>
                         <div class="titulo">Ventas</div>
 
-                        <div class="fila"><span>Tickets</span><span>{{ $ventas['cantidad'] ?? '-' }}</span></div>
+                        <div class="fila"><span>Tickets mostrador</span><span>{{ $ventas['cantidad'] ?? '-' }}</span></div>
                         @if (! empty($ventas['canceladas']))
                             <div class="fila"><span>Canceladas</span><span>{{ $ventas['canceladas'] }}</span></div>
+                        @endif
+                        @if (! empty($ventas['cantidad_en_linea']) || $corte['online'] > 0)
+                            <div class="fila"><span>Ventas en línea</span><span>{{ $ventas['cantidad_en_linea'] ?? '-' }}</span></div>
                         @endif
                         @if (! empty($ventas['descuentos']))
                             <div class="fila"><span>Descuentos</span><span>-{{ $dinero($ventas['descuentos']) }}</span></div>
@@ -89,11 +92,14 @@
                         @if ($corte['online'] > 0)
                             <div class="fila"><span>En línea</span><span>{{ $dinero($corte['online']) }}</span></div>
                         @endif
+                        @if ($corte['online_cancelado'] > 0)
+                            <div class="fila"><span>- Cancel. en línea</span><span>{{ $dinero($corte['online_cancelado']) }}</span></div>
+                        @endif
 
                         <div class="sep"></div>
                         <div class="titulo">Ganancia</div>
 
-                        <div class="fila"><span>Ingresos</span><span>{{ $dinero($corte['ingresos']) }}</span></div>
+                        <div class="fila"><span>Total vendido</span><span>{{ $dinero($corte['ingresos']) }}</span></div>
                         <div class="fila"><span>- Egresos</span><span>{{ $dinero($corte['egresos']) }}</span></div>
                         <div class="fila"><span>- Pago empleados</span><span>{{ $dinero($corte['pagos_empleados']) }}</span></div>
                         <div class="fila fuerte" style="margin-top: 4px;"><span>Ganancia</span><span>{{ $dinero($corte['ganancia']) }}</span></div>
