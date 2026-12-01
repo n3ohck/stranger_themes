@@ -633,23 +633,26 @@ class VentaCrudController extends CrudController
                         ->where('tipo', 'online')
                         ->count();
 
-                    // Compatibilidad con lógica previa (online)
-                    if ($paymentsOnline) {
-                        $totalOriginal        = (float) $producto->total;
-                        $producto->total      = (float) $producto->descuento;
-                        $producto->descuento  = $totalOriginal - (float) $producto->descuento;
-                    }
-
                     // Base (NO redondear)
                     $precio     = (float) $producto->precio;                 // unitario
                     $cantidad   = (float) $producto->cantidad;               // qty/personas
                     $porcentaje = (float) $producto->porcentaje_descuento;   // %
 
-                    // Total real de la línea (objetivo a cuadrar)
-                    $totalObjetivo = (float) $producto->total;
-
                     // Subtotal sin descuento
                     $subtotalLinea = $precio * $cantidad;
+
+                    // Total real de la línea (objetivo a cuadrar): lo que se cobró.
+                    // En las dos tiendas `descuento` es el monto descontado, pero
+                    // `total` no significa lo mismo: el sitio anterior guardaba el
+                    // bruto (total = precio × cantidad) y la tienda nueva guarda el
+                    // neto (ConfirmarCompraAction). Antes aquí se intercambiaban
+                    // total y descuento en toda venta en línea, y el reporte
+                    // cuadraba contra el monto del descuento en vez de lo cobrado.
+                    $totalObjetivo = (float) $producto->total;
+
+                    if ($paymentsOnline && abs($totalObjetivo - $subtotalLinea) < 0.01) {
+                        $totalObjetivo -= (float) $producto->descuento;
+                    }
 
                     // 1) Descuento unitario raw por porcentaje
                     $descuentoUnitarioRaw = ($precio > 0 && $porcentaje > 0)
