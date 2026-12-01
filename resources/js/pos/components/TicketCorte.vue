@@ -53,7 +53,8 @@ function imprimir() {
                     <div v-if="corte.detalle?.ventas?.canceladas" class="flex justify-between">
                         <span>Canceladas</span><span>{{ corte.detalle.ventas.canceladas }}</span>
                     </div>
-                    <div v-if="corte.detalle?.ventas?.cantidad_en_linea || corte.online > 0" class="flex justify-between">
+                    <!-- En línea va siempre, aunque sea 0: el cliente quiere ver el renglón. -->
+                    <div class="flex justify-between">
                         <span>Ventas en línea</span><span>{{ corte.detalle?.ventas?.cantidad_en_linea ?? '-' }}</span>
                     </div>
                     <div v-if="corte.detalle?.ventas?.descuentos" class="flex justify-between">
@@ -69,7 +70,7 @@ function imprimir() {
                     <div class="flex justify-between"><span>Efectivo</span><span>{{ dinero(corte.efectivo) }}</span></div>
                     <div class="flex justify-between"><span>Tarjeta</span><span>{{ dinero(corte.tarjeta) }}</span></div>
                     <div class="flex justify-between"><span>Transferencia</span><span>{{ dinero(corte.transferencia) }}</span></div>
-                    <div v-if="corte.online > 0" class="flex justify-between"><span>En línea</span><span>{{ dinero(corte.online) }}</span></div>
+                    <div class="flex justify-between"><span>En línea</span><span>{{ dinero(corte.online) }}</span></div>
                     <div v-if="corte.online_cancelado > 0" class="flex justify-between">
                         <span>- Cancel. en línea</span><span>{{ dinero(corte.online_cancelado) }}</span>
                     </div>

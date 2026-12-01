@@ -75,9 +75,8 @@
                         @if (! empty($ventas['canceladas']))
                             <div class="fila"><span>Canceladas</span><span>{{ $ventas['canceladas'] }}</span></div>
                         @endif
-                        @if (! empty($ventas['cantidad_en_linea']) || $corte['online'] > 0)
-                            <div class="fila"><span>Ventas en línea</span><span>{{ $ventas['cantidad_en_linea'] ?? '-' }}</span></div>
-                        @endif
+                        {{-- En línea va siempre, aunque sea 0, igual que en el ticket del POS. --}}
+                        <div class="fila"><span>Ventas en línea</span><span>{{ $ventas['cantidad_en_linea'] ?? '-' }}</span></div>
                         @if (! empty($ventas['descuentos']))
                             <div class="fila"><span>Descuentos</span><span>-{{ $dinero($ventas['descuentos']) }}</span></div>
                         @endif
@@ -89,9 +88,7 @@
                         <div class="fila"><span>Efectivo</span><span>{{ $dinero($corte['efectivo']) }}</span></div>
                         <div class="fila"><span>Tarjeta</span><span>{{ $dinero($corte['tarjeta']) }}</span></div>
                         <div class="fila"><span>Transferencia</span><span>{{ $dinero($corte['transferencia']) }}</span></div>
-                        @if ($corte['online'] > 0)
-                            <div class="fila"><span>En línea</span><span>{{ $dinero($corte['online']) }}</span></div>
-                        @endif
+                        <div class="fila"><span>En línea</span><span>{{ $dinero($corte['online']) }}</span></div>
                         @if ($corte['online_cancelado'] > 0)
                             <div class="fila"><span>- Cancel. en línea</span><span>{{ $dinero($corte['online_cancelado']) }}</span></div>
                         @endif

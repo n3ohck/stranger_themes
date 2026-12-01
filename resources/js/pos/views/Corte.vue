@@ -126,9 +126,9 @@ function terminar() {
                             <dt class="text-slate-500">Descuentos otorgados</dt>
                             <dd class="tabular text-emerald-400">−{{ dinero(precorte.ventas.descuentos) }}</dd>
                         </div>
-                        <div v-if="precorte.ventas.cantidad_en_linea" class="flex justify-between">
+                        <div class="flex justify-between">
                             <dt class="text-slate-500">Ventas en línea</dt>
-                            <dd class="tabular text-sky-400">{{ precorte.ventas.cantidad_en_linea }}</dd>
+                            <dd class="tabular text-sky-400">{{ precorte.ventas.cantidad_en_linea || 0 }}</dd>
                         </div>
                         <div v-if="precorte.ventas.online_cancelado" class="flex justify-between">
                             <dt class="text-slate-500">En línea de cortes anteriores, cancelado</dt>
