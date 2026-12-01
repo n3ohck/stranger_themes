@@ -1,0 +1,113 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Pantalla de horarios del mostrador. Estructura del POS (rejilla oscura con
+ * estados en verde, ámbar y rojo) con la marca de strangerthemes.com: la ven
+ * clientes, no cajeros.
+ */
+@layer base {
+    html,
+    body,
+    #pantalla {
+        height: 100%;
+    }
+
+    body {
+        @apply overflow-hidden bg-terror-fondo font-marca text-terror-texto antialiased;
+        /* Tableta táctil fija: sin rebote, sin selección de texto, sin zoom por doble toque. */
+        overscroll-behavior: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+    }
+
+    .tabular {
+        font-variant-numeric: tabular-nums;
+    }
+}
+
+@layer components {
+    .btn-rojo {
+        @apply inline-flex min-h-touch items-center justify-center gap-2 bg-terror-rojo px-8
+               text-base font-semibold uppercase tracking-[0.12em] text-white transition
+               active:bg-terror-rojoClaro;
+    }
+
+    .punto {
+        @apply inline-block h-2.5 w-2.5 shrink-0 rounded-full;
+    }
+
+    /* Tira de días: botones cuadrados de tamaño táctil, como los del sitio. */
+    .tira {
+        scrollbar-width: none;
+    }
+
+    .tira::-webkit-scrollbar {
+        display: none;
+    }
+
+    .dia {
+        @apply flex min-h-touch min-w-[5.5rem] shrink-0 flex-col items-center justify-center border px-3
+               transition active:scale-[.97];
+    }
+
+    .dia-activo {
+        @apply border-terror-rojo bg-terror-rojo text-white;
+    }
+
+    .dia-inactivo {
+        @apply border-terror-borde bg-terror-panel text-white/80;
+    }
+
+    /* Rejilla: filas = salidas, columnas = recorridos. */
+    .rejilla {
+        @apply grid gap-px border border-terror-borde bg-terror-borde;
+        /* El texto crece con el alto de cada fila, entre 15 y 22 px. */
+        font-size: clamp(0.95rem, calc((100vh - 15rem) / var(--filas) * 0.4), 1.35rem);
+    }
+
+    .celda-encabezado {
+        @apply flex items-center justify-center bg-terror-panel px-3 text-xs font-bold uppercase
+               tracking-[0.16em] text-white lg:text-sm;
+    }
+
+    /* La etiqueta "Próxima" va debajo de la hora para no partirla en dos líneas. */
+    .hora {
+        @apply flex flex-col items-start justify-center gap-1 bg-terror-fondo pl-4 pr-2;
+    }
+
+    .hora-proxima {
+        @apply bg-terror-panel shadow-[inset_4px_0_0_theme(colors.terror.rojo)];
+    }
+
+    .proxima {
+        @apply bg-terror-rojo px-1.5 py-px text-[0.55rem] font-bold uppercase leading-tight tracking-[0.14em] text-white;
+    }
+
+    .estado {
+        @apply flex items-center justify-center gap-2.5 bg-terror-fondo px-2 text-center font-semibold leading-tight;
+    }
+
+    .fila-proxima {
+        @apply bg-terror-panel;
+    }
+
+    .estado-disponible {
+        @apply text-emerald-300;
+    }
+
+    .estado-ultimos {
+        @apply bg-amber-400/10 text-amber-300;
+    }
+
+    .estado-lleno {
+        @apply bg-terror-rojo/20 text-red-300;
+    }
+
+    .estado-no-sale {
+        @apply text-white/25;
+    }
+}

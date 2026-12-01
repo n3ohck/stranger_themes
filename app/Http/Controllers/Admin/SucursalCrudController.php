@@ -64,6 +64,11 @@ class SucursalCrudController extends CrudController
                 'type'  => 'text'
             ],
             [
+                'name'  => 'slug',
+                'label' => 'Nombre en la URL',
+                'type'  => 'text'
+            ],
+            [
                 'name'  => 'email',
                 'label' => 'Email',
                 'type'  => 'text'
@@ -115,6 +120,14 @@ class SucursalCrudController extends CrudController
                 'hint'  => 'Iniciales que encabezan los folios de venta de esta sucursal, por ejemplo PV para PV-1, PV-2. Debe ser distinto al de las demás sucursales y no conviene cambiarlo una vez que la sucursal empezó a vender.',
                 'placeholder' => 'PV',
                 'attributes' => ['maxlength' => 8, 'style' => 'text-transform: uppercase;'],
+            ],
+            [   // Text
+                'name'  => 'slug',
+                'label' => "Nombre en la URL",
+                'type'  => 'text',
+                'hint'  => 'Identifica a la sucursal en la pantalla de horarios del mostrador: ' . url('/horarios') . '/<b>plaza-vallarta</b>. Minúsculas, números y guiones. Sin nombre la sucursal no tiene pantalla. Cambiarlo rompe la dirección que ya tengan guardada las tabletas.',
+                'placeholder' => 'plaza-vallarta',
+                'attributes' => ['maxlength' => 120, 'style' => 'text-transform: lowercase;'],
             ],
             [   // Text
                 'name'  => 'rfc',

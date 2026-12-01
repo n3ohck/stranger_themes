@@ -11,6 +11,9 @@ experiencias por reserva, multi-sucursal. Tres consumidores:
 2. **App POS** (cliente externo, JWT) — venta en mostrador, apertura/corte de caja, egresos. Rutas en `routes/api.php`.
 3. **Sitio web público** (venta online) — endpoints `public/*` sin auth en `routes/api.php`.
 
+Además: el POS en `/pos`, la tienda en línea en `/comprar` y la pantalla de horarios
+del mostrador en `/horarios/{slug}` (ver sus secciones).
+
 Las pantallas Vue/Inertia (`resources/js/Pages`) son solo Dashboard y Reportes; se
 alimentan de `routes/webapi.php`. Todo lo demás es Blade + Backpack.
 
@@ -478,6 +481,53 @@ cajeros cambian de usuario sin recargar la página, y el catálogo no se vuelve 
 pedir una vez cargado: el cajero de una sucursal heredaba los productos,
 descuentos y carrito del de la otra. Si agregas un store así, súmalo a
 `olvidarDatosDelUsuario()`.
+
+## Pantalla de horarios (`/horarios/{slug}`)
+
+Tableta táctil en el mostrador, frente a los clientes, con los horarios disponibles
+de la sucursal por día. Sin login, sin precios y sin QR.
+
+- **Frontend**: `resources/js/pantalla/` (Vue sin router ni Pinia), entry propio en
+  `webpack.mix.js` → `public/js/pantalla.js` + `resources/css/pantalla.css` (paleta
+  `terror`, Montserrat y Jim Nightshade). Vista `resources/views/pantalla.blade.php`.
+- **Backend**: `GET /pantalla-api/horarios/{slug}?fecha=` (`routes/pantalla.php`,
+  `Pantalla\HorariosController`). La página es `GET /horarios/{slug}` en `routes/web.php`.
+- **La sucursal va por su "Nombre en la URL"** (`sucursales.slug`, se captura en el
+  panel). Sin slug, la sucursal no tiene pantalla (404). Cambiarlo rompe la dirección
+  guardada en las tabletas.
+
+### Reglas propias de la pantalla
+
+1. **Lista blanca, nunca lo que devuelve `Disponibilidad`.** `App\Support\Tienda\HorariosPublicos`
+   copia campos con nombre: los tramos de `paraProducto()` traen `grupos` (nombre del
+   cliente, personas, origen) para el POS, y no deben llegar a una pantalla pública.
+   Nada de nombres, teléfonos, folios, importes ni ocupación exacta.
+2. **Estados, con número solo al final**: `disponible` (sin `lugares`), `ultimos`
+   (`lugares <= UMBRAL_ULTIMOS`, 3, y solo si ya hay alguien), `lleno` y `no_sale` (esa
+   hora no aplica al recorrido, p. ej. no termina antes del cierre). Una sala de un
+   solo grupo nunca lleva número: libre es `disponible`, con alguien es `lleno`.
+3. **Misma ocupación que la tienda y el POS**: `Disponibilidad::paraProducto(tour, suc,
+   fecha, 0, null)`. Cuenta reservas confirmadas y apartados web vigentes; anticipación
+   0 porque el cliente está en taquilla. Columnas = `vendibleEnLinea()` + `tipo = tour`
+   + `sucursal_id` explícito; los paquetes no van como columna.
+4. **Fuera del grupo `api` y sin sesión.** El grupo `pantalla-api` lleva solo
+   `throttle:pantalla-horarios` (30/min por IP), `tienda.seguridad` y `SubstituteBindings`:
+   `throttle:api` cuenta por la IP de la sucursal y le gastaría el cupo a los cajeros, y
+   con sesión el scope de sucursal filtraría por lo que alguien eligió en el panel.
+5. **Caché de servidor de 15 s** por sucursal y día, y `Cache-Control: no-store` en la
+   respuesta para que LiteSpeed no guarde cupo viejo. `fecha` solo de hoy a hoy+13
+   (`DIAS_ADELANTE`); fuera de ese rango, 422.
+6. **La tableta no se recarga sola**: la respuesta trae `ahora`/`hoy` del servidor (el
+   reloj del aparato puede estar mal) y `version` (huella de `pantalla.js` en el
+   manifest de mix). Si cambia la versión o el día, la página se recarga. Se refresca
+   cada 30 s (en pausa si está oculta, con espera creciente sin red, conservando lo
+   último), pide `wakeLock` y regresa a hoy tras 2 min sin tocar.
+7. **No lee el modo de la tienda**: en mostrador se vende siempre.
+8. Diseño para tableta horizontal: 13 salidas caben sin scroll a 1024×768.
+   Las clases de estado van escritas completas (`COLOR` en `RejillaHorarios.vue`):
+   Tailwind no genera las que se arman con `estado-${…}`.
+
+`tests/Feature/PantallaHorariosTest.php` cubre todo lo anterior con datos propios.
 
 ## Convenciones del código
 

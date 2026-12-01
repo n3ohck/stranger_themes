@@ -36,6 +36,15 @@ class SucursalRequest extends FormRequest
                 'regex:/^[A-Za-z0-9]+$/',
                 Rule::unique('sucursales', 'prefijo_folio')->ignore($this->route('id')),
             ],
+            // Nombre de la sucursal en la URL de la pantalla de horarios. Opcional:
+            // sin él la sucursal simplemente no tiene pantalla.
+            'slug' => [
+                'nullable',
+                'string',
+                'max:120',
+                'regex:/^[a-z0-9]+(-[a-z0-9]+)*$/',
+                Rule::unique('sucursales', 'slug')->ignore($this->route('id')),
+            ],
             'rfc' => 'required|min:10|max:13',
             'email'=> 'required|email:rfc,dns',
             'telefono' => 'nullable|max:10',
@@ -68,6 +77,8 @@ class SucursalRequest extends FormRequest
             'prefijo_folio.required' => 'Indica el prefijo de folio de la sucursal.',
             'prefijo_folio.unique' => 'Ese prefijo ya lo usa otra sucursal.',
             'prefijo_folio.regex' => 'El prefijo solo admite letras y números, sin espacios ni guiones.',
+            'slug.unique' => 'Ese nombre ya lo usa otra sucursal.',
+            'slug.regex' => 'El nombre en la URL solo admite minúsculas, números y guiones entre palabras (plaza-vallarta).',
             'razon_social.required' => 'La razon social o nombre de la sucursal es requerido.',
             'razon_social.max' => 'La razon social debe contener maximo 255 caracteres.',
             'rfc.required' => 'El RFC es obligatorio.',

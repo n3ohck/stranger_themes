@@ -5,6 +5,7 @@ namespace App\Providers;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 
@@ -53,6 +54,13 @@ class RouteServiceProvider extends ServiceProvider
                 ->middleware(['api', 'tienda.seguridad'])
                 ->as('tienda.')
                 ->group(base_path('routes/tienda.php'));
+
+            // Pantalla de horarios del mostrador: sin `api` (su límite por IP es
+            // el mismo de los cajeros) y sin sesión. Ver routes/pantalla.php.
+            Route::prefix('pantalla-api')
+                ->middleware(['throttle:pantalla-horarios', 'tienda.seguridad', SubstituteBindings::class])
+                ->as('pantalla.')
+                ->group(base_path('routes/pantalla.php'));
         });
     }
 
@@ -89,5 +97,9 @@ class RouteServiceProvider extends ServiceProvider
         ] as $nombre => $porMinuto) {
             RateLimiter::for($nombre, fn (Request $request) => Limit::perMinute($porMinuto)->by($nombre . '|' . $request->ip()));
         }
+
+        // Pantalla de horarios: una tableta consulta ~2 veces por minuto; 30 deja
+        // margen para varias pantallas en la misma red y clientes tocando días.
+        RateLimiter::for('pantalla-horarios', fn (Request $request) => Limit::perMinute(30)->by('pantalla-horarios|' . $request->ip()));
     }
 }

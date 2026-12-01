@@ -44,3 +44,14 @@ Route::view('/comprar/{cualquiera?}', 'tienda')
     ->middleware('tienda.seguridad')
     ->where('cualquiera', '.*')
     ->name('tienda');
+
+/*
+ * Pantalla de horarios del mostrador.
+ *
+ * Una tableta frente a los clientes con los horarios disponibles de la sucursal,
+ * que se identifica por su "Nombre en la URL" (sucursales.slug). Sin slug, 404.
+ * Los datos salen de /pantalla-api, sin sesión (routes/pantalla.php).
+ */
+Route::get('/horarios/{sucursal:slug}', [\App\Http\Controllers\Pantalla\HorariosController::class, 'pagina'])
+    ->middleware('tienda.seguridad')
+    ->name('pantalla.pagina');
