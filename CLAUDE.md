@@ -212,7 +212,12 @@ todo rango se cobra `productos.precio`. Sin rangos, precio único.
 - `Producto::precioPara($personas)` es la autoridad: la usan `RegistrarVentaAction`
   (POS, con `cantidad` de la línea) y `DescuentoAplicado` (tienda). El espejo en JS
   para mostrar totales es `resources/js/shared/precio.js`. Si cambia uno, cambiar el otro.
-- El descuento se calcula sobre el precio del rango, no sobre el base.
+- **Con código de descuento solo se respeta el código**: el porcentaje se aplica
+  sobre `productos.precio` y el rango no cuenta (`precioPara($personas, $conCodigo)`),
+  en el POS y en la tienda. Antes se sumaban, y como la sucursal 2 dio de alta
+  códigos que imitan los rangos ("DESCUENTO 5 - 6"), un grupo de 6 pagó $240 en vez
+  de $290 (VTA-12). Es decisión del negocio aunque un código chico salga más caro
+  que el rango (6 personas con el de 8.6 %: $320 contra $290), y no se avisa.
 - El mutador del modelo limpia lo que manda el repeatable de Backpack (texto JSON,
   filas vacías); `ProductoRequest::errorEnRangos` rechaza rangos encimados.
 - `ConfirmarCompraAction` guarda en la línea el precio que se apartó

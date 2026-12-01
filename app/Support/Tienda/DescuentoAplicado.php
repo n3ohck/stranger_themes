@@ -69,6 +69,10 @@ class DescuentoAplicado
             ]);
         }
 
+        // Con código no cuenta el rango por personas: el código se aplica sobre
+        // el precio base (ver Producto::precioPara).
+        $aplicado->precioUnitario = $producto->precioPara($personas, true);
+
         $unitario = ReglaDescuento::unitario($aplicado->precioUnitario, (float) $descuento->porcentaje);
 
         // Un código que deja la compra en cero es de taquilla (cumpleañero, 2x1),

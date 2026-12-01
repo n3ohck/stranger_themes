@@ -102,7 +102,8 @@ cobra `productos.precio`. Sin rangos el producto tiene precio único, como siemp
 (`[{desde, hasta, precio}]`, `hasta` null = "en adelante") y `precio_desde` (el más
 bajo posible, para mostrar "desde $X"). La pantalla calcula el total con
 `resources/js/shared/precio.js` solo para mostrarlo; al apartar lo calcula el servidor
-con `Producto::precioPara()`. El descuento se aplica sobre el precio del rango.
+con `Producto::precioPara()`. Con código de descuento el rango no cuenta: el
+porcentaje se aplica sobre `productos.precio`, igual que en mostrador.
 
 ## Códigos de descuento
 

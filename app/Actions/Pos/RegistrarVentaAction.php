@@ -137,12 +137,14 @@ class RegistrarVentaAction
             }
 
             $cantidad = (float) $item['cantidad'];
+            $descuento = $this->resolverDescuento($item['codigo_descuento'] ?? null, $producto);
+
             // El precio por persona depende del tamaño del grupo de la línea
-            // (rangos del producto); sin rangos es el precio de siempre.
-            $precio = $producto->precioPara((int) $cantidad);
+            // (rangos del producto); sin rangos es el precio de siempre. Con
+            // código se cobra el precio base menos el código: no se suman.
+            $precio = $producto->precioPara((int) $cantidad, $descuento['id'] !== null);
             $subtotal = $precio * $cantidad;
 
-            $descuento = $this->resolverDescuento($item['codigo_descuento'] ?? null, $producto);
             $descuentoUnitario = ReglaDescuento::unitario($precio, $descuento['porcentaje']);
             $totalLinea = max(0.0, $subtotal - ($descuentoUnitario * $cantidad));
 

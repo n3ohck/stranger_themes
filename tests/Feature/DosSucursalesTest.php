@@ -308,8 +308,9 @@ class DosSucursalesTest extends TestCase
 
     /**
      * Un producto con precio por rangos de personas: el rango del grupo fija el
-     * precio de todas sus personas, en el POS y en la tienda, con y sin código.
-     * Fuera de los rangos se cobra el precio base.
+     * precio de todas sus personas, en el POS y en la tienda. Fuera de los rangos
+     * se cobra el precio base. Con código solo se respeta el código: se aplica
+     * sobre el precio base y el rango no cuenta (antes se sumaban los dos).
      */
     public function test_precio_por_rango_de_personas(): void
     {
@@ -368,7 +369,7 @@ class DosSucursalesTest extends TestCase
             ->assertOk()
             ->assertSee('&quot;precio&quot;:220', false);
 
-        // Tienda: 4 personas a 250; 5 con 10 % (25 por persona) = 1125.
+        // Tienda: 4 personas a 250; 5 con 10 % parten del base: 400 − 40 = 360 × 5 = 1800.
         $this->comprarEnLinea($this->a, $tour, 4, '12:00', 'pi_test_rango_1');
         $this->comprarEnLinea($this->a, $tour, 5, '13:00', 'pi_test_rango_2', 'DSCA10');
 
@@ -376,7 +377,7 @@ class DosSucursalesTest extends TestCase
             ->whereHas('venta', fn ($q) => $q->withoutGlobalScope(SucursalFilterScope::class)->where('referencia_pago', $pi))
             ->first();
         $this->assertEquals([250, 1000], [(float) $lineaWeb('pi_test_rango_1')->precio, (float) $lineaWeb('pi_test_rango_1')->total]);
-        $this->assertEquals([250, 1125], [(float) $lineaWeb('pi_test_rango_2')->precio, (float) $lineaWeb('pi_test_rango_2')->total]);
+        $this->assertEquals([400, 1800], [(float) $lineaWeb('pi_test_rango_2')->precio, (float) $lineaWeb('pi_test_rango_2')->total]);
 
         // POS: el catálogo trae los rangos y el servidor cobra con el del grupo.
         $this->viajarA('10:00');
@@ -392,8 +393,9 @@ class DosSucursalesTest extends TestCase
         $v = $this->vender($token, $tour, 2, [['tipo' => 'efectivo', 'monto' => 700]], '14:00');
         $this->assertEquals([350, 700], [(float) $lineaPos($v)->precio, (float) $lineaPos($v)->total]);
 
-        $v = $this->vender($token, $tour, 6, [['tipo' => 'efectivo', 'monto' => 1350]], '15:00', 'DSCA10'); // 250 − 25 = 225 × 6
-        $this->assertEquals([250, 1350], [(float) $lineaPos($v)->precio, (float) $lineaPos($v)->total]);
+        // Con código no cuenta el rango de 4 a 6: 400 − 40 = 360 × 6. Ya no 250 − 25.
+        $v = $this->vender($token, $tour, 6, [['tipo' => 'efectivo', 'monto' => 2160]], '15:00', 'DSCA10');
+        $this->assertEquals([400, 2160, 240], [(float) $lineaPos($v)->precio, (float) $lineaPos($v)->total, (float) $lineaPos($v)->descuento]);
 
         // 8 personas no cae en ningún rango: precio base.
         $v = $this->vender($token, $tour, 8, [['tipo' => 'tarjeta', 'monto' => 3200]], '16:00');

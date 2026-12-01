@@ -166,9 +166,19 @@ class Producto extends Model
      * y la tienda al apartar. El rango del grupo fija el precio de todas sus
      * personas; si ningún rango aplica, se cobra el precio base. El espejo en
      * JavaScript está en resources/js/shared/precio.js.
+     *
+     * Con código de descuento solo se respeta el código: el porcentaje se aplica
+     * sobre el precio base y el rango no cuenta. Antes se aplicaban los dos, y
+     * como la sucursal dio de alta códigos que imitan los rangos ("DESCUENTO
+     * 5 - 6"), un grupo de 6 pagaba $240 en vez de $290 (VTA-12). La regla es
+     * del negocio aunque un código chico salga más caro que el rango.
      */
-    public function precioPara(int $personas): float
+    public function precioPara(int $personas, bool $conCodigo = false): float
     {
+        if ($conCodigo) {
+            return (float) $this->precio;
+        }
+
         foreach ($this->rangosDePrecio() as $rango) {
             if ($personas >= $rango['desde'] && ($rango['hasta'] === null || $personas <= $rango['hasta'])) {
                 return $rango['precio'];

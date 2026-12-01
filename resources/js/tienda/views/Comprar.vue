@@ -66,8 +66,9 @@ const productosDeSucursal = computed(() =>
 const recorridos = computed(() => productosDeSucursal.value.filter((p) => p.tipo === 'tour'));
 const paquetes = computed(() => productosDeSucursal.value.filter((p) => p.tipo === 'tour_paquete'));
 
-// Con rangos por personas, el precio de cada persona depende del tamaño del grupo.
-const precioPersona = computed(() => (producto.value ? precioPorPersona(producto.value, personas.value) : 0));
+// Con rangos por personas, el precio de cada persona depende del tamaño del grupo;
+// con código se parte del precio base y el rango no cuenta.
+const precioPersona = computed(() => (producto.value ? precioPorPersona(producto.value, personas.value, Boolean(descuento.value)) : 0));
 const rangos = computed(() => producto.value?.rangos_precio || []);
 const subtotal = computed(() => precioPersona.value * personas.value);
 const ahorro = computed(() => (descuento.value ? descuento.value.descuento : 0));
@@ -617,7 +618,7 @@ async function pagar() {
                             <span
                                 v-for="r in rangos" :key="r.desde"
                                 class="tabular border px-3 py-1.5"
-                                :class="personas >= r.desde && (r.hasta === null || personas <= r.hasta)
+                                :class="!descuento && personas >= r.desde && (r.hasta === null || personas <= r.hasta)
                                     ? 'border-terror-rojo bg-terror-rojo/10 text-white'
                                     : 'border-terror-borde'"
                             >

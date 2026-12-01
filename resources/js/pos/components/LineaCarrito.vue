@@ -28,9 +28,9 @@ const descuentosAplicables = computed(() =>
 
 const capacidad = computed(() => props.linea.producto.capacidad || null);
 
-/** Rango de precio en el que cae el grupo, si el producto tiene rangos. */
+/** Rango de precio en el que cae el grupo, si el producto tiene rangos. Con código no aplica. */
 const rangoActual = computed(() =>
-    (props.linea.producto.rangos_precio || []).find(
+    props.linea.descuento ? null : (props.linea.producto.rangos_precio || []).find(
         (r) => props.linea.cantidad >= r.desde && (r.hasta === null || props.linea.cantidad <= r.hasta)
     ) || null
 );

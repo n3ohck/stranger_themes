@@ -8,8 +8,13 @@
  * `rangos` llega del catálogo ya ordenado: [{ desde, hasta, precio }], con
  * `hasta` null para "en adelante". El rango del grupo fija el precio de todas
  * sus personas; si ninguno aplica, se cobra el precio base.
+ *
+ * Con código de descuento solo se respeta el código: se parte del precio base y
+ * el rango no cuenta.
  */
-export function precioPorPersona(producto, personas) {
+export function precioPorPersona(producto, personas, conCodigo = false) {
+    if (conCodigo) return Number(producto?.precio || 0);
+
     const rango = (producto?.rangos_precio || []).find(
         (r) => personas >= r.desde && (r.hasta === null || personas <= r.hasta)
     );

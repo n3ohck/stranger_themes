@@ -90,8 +90,9 @@ export const useCarrito = defineStore('carrito', {
 
         calculadas(state) {
             return state.lineas.map((linea) => {
-                // Con rangos por personas, el precio cambia con el tamaño del grupo.
-                const precio = precioPorPersona(linea.producto, linea.cantidad);
+                // Con rangos por personas, el precio cambia con el tamaño del grupo;
+                // con código se parte del precio base y el rango no cuenta.
+                const precio = precioPorPersona(linea.producto, linea.cantidad, Boolean(linea.descuento));
                 const subtotal = precio * linea.cantidad;
                 const porcentaje = linea.descuento?.porcentaje || 0;
                 const unitario = descuentoUnitario(precio, porcentaje);
