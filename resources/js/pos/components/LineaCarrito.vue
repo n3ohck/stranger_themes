@@ -118,7 +118,9 @@ function cupoDe(h) {
 
     return {
         lleno: lleno(h),
-        texto: lleno(h) ? 'Lleno' : h.capacidad ? `${ocupados}/${h.capacidad}` : '',
+        // Lleno también lleva la cuenta: en una sala de un solo grupo "LLENO" con
+        // 1 persona dentro y con 8 se veían igual, y el cajero no sabía cuántos hay.
+        texto: [lleno(h) ? 'Lleno' : '', h.capacidad ? `${ocupados}/${h.capacidad}` : ''].filter(Boolean).join(' · '),
         sePasa,
         ayuda: [
             h.un_grupo ? 'Un grupo por horario.' : '',
