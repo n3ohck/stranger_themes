@@ -30,6 +30,7 @@ class Sucursal extends Model
     protected $fillable = [
         'razon_social',
         'prefijo_folio',
+        'slug',
         'rfc',
         'email',
         'telefono',
@@ -79,6 +80,17 @@ class Sucursal extends Model
     public function setPrefijoFolioAttribute($value)
     {
         $this->attributes['prefijo_folio'] = $value ? mb_strtoupper(trim($value)) : null;
+    }
+
+    /**
+     * Nombre en la URL de la pantalla de horarios. Se guarda en minúsculas y vacío
+     * queda en null: el índice único admite varias sucursales sin nombre.
+     */
+    public function setSlugAttribute($value)
+    {
+        $value = $value === null ? '' : mb_strtolower(trim($value));
+
+        $this->attributes['slug'] = $value === '' ? null : $value;
     }
 
     /**

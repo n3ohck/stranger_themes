@@ -8,6 +8,8 @@ module.exports = {
         './resources/views/pos.blade.php',
         './resources/js/tienda/**/*.{vue,js}',
         './resources/views/tienda.blade.php',
+        './resources/js/pantalla/**/*.{vue,js}',
+        './resources/views/pantalla.blade.php',
     ],
     theme: {
         extend: {
