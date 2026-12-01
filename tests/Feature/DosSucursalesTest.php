@@ -407,6 +407,72 @@ class DosSucursalesTest extends TestCase
     }
 
     /**
+     * El reporte de descuentos del panel cuadra cada línea contra lo que se cobró:
+     * - mostrador con código;
+     * - mostrador con código en un producto con rangos (el código parte del base);
+     * - tienda nueva, que guarda en `total` el neto;
+     * - sitio anterior, que guardaba en `total` el bruto.
+     * Antes intercambiaba total y descuento en toda venta en línea. Con códigos de
+     * hasta 50 % el ajuste de `aplica_a` lo tapaba por casualidad; arriba de 50 %
+     * las mostraba a precio completo, sin descuento aplicado. Por eso las de
+     * línea van con un código de 90 %.
+     */
+    public function test_reporte_de_descuentos_cuadra_con_lo_cobrado(): void
+    {
+        $conRangos = $this->producto($this->a, 'Tour con rangos', 'tour', 400, [
+            'capacidad' => 10, 'duracion_minutos' => 25, 'visible_en_tienda' => true,
+            'precios_por_personas' => json_encode([['desde' => 1, 'hasta' => 3, 'precio' => 350], ['desde' => 4, 'hasta' => 6, 'precio' => 250]]),
+        ]);
+
+        Descuento::withoutGlobalScope(SucursalFilterScope::class)->forceCreate([
+            'codigo' => 'DSCA90', 'porcentaje' => 90, 'sucursal_id' => $this->a->id, 'producto_tipo' => 'tour', 'estatus' => 'activo',
+        ]);
+
+        // Tienda nueva: 1 persona, 200 − 90 % = 20 cobrados.
+        $this->comprarEnLinea($this->a, $this->tourA, 1, '18:00', 'pi_test_reporte_1', 'DSCA90');
+
+        // Sitio anterior: total = bruto (3 × 200 = 600), descuento = 540, cobró 60.
+        $legado = \App\Models\Venta::withoutGlobalScope(SucursalFilterScope::class)->forceCreate([
+            'user_id' => $this->admin->id, 'sucursal_id' => $this->a->id, 'origen' => 'web', 'folio' => 'LEGADO-REPORTE',
+            'total' => 600, 'descuento' => 540, 'porcentaje_descuento' => 90, 'codigo_descuento' => 'DSCA90',
+            'estatus' => 'activo', 'nombre' => 'Cliente sitio anterior', 'created_at' => Carbon::parse(self::DIA . ' 08:00'),
+        ]);
+        \App\Models\VentaProducto::forceCreate([
+            'venta_id' => $legado->id, 'producto_id' => $this->tourA->id, 'precio' => 200, 'cantidad' => 3,
+            'total' => 600, 'descuento' => 540, 'porcentaje_descuento' => 90, 'codigo_descuento' => 'DSCA90',
+        ]);
+        \App\Models\VentaPago::forceCreate(['venta_id' => $legado->id, 'monto' => 60, 'cambio' => 0, 'tipo' => 'online', 'referencia' => 'pi_test_reporte_legado']);
+        Reserva::withoutGlobalScope(SucursalFilterScope::class)->forceCreate([
+            'producto_id' => $this->tourA->id, 'nombre_cliente' => 'Cliente sitio anterior', 'cantidad_personas' => 3,
+            'fecha' => Carbon::parse(self::DIA . ' 19:00'), 'estado' => 'confirmada', 'sucursal_id' => $this->a->id, 'venta_id' => $legado->id,
+        ]);
+
+        // Mostrador: 2 personas con código (360) y 6 con código en el de rangos (400 − 40 = 360 × 6).
+        $this->viajarA('10:00');
+        $token = $this->login($this->cajeroA);
+        $this->pos($token, 'POST', 'caja/apertura', ['monto_apertura' => 0])->assertStatus(201);
+        $this->vender($token, $this->tourA, 2, [['tipo' => 'efectivo', 'monto' => 360]], '14:00', 'DSCA10');
+        $this->vender($token, $conRangos, 6, [['tipo' => 'tarjeta', 'monto' => 2160]], '15:00', 'DSCA10');
+
+        $lineas = collect($this->comoPanel($this->admin, $this->a)
+            ->getJson('/webapi/ventas/resumen/productos/descuentos?' . $this->rangoDelDia())
+            ->assertOk()
+            ->json('productos'))
+            ->whereIn('producto', ['Tour A', 'Tour con rangos'])
+            ->map(fn ($l) => [$l['producto'], (float) $l['precio'], (float) $l['cantidad'], (float) $l['descuento_unitario'], (int) $l['aplica_a'], (float) $l['total']])
+            ->sortBy(fn ($l) => $l[0] . $l[2])
+            ->values()
+            ->all();
+
+        $this->assertEquals([
+            ['Tour A', 200, 1, 180, 1, 20],          // tienda nueva, 90 %
+            ['Tour A', 200, 2, 20, 2, 360],          // mostrador, 10 %
+            ['Tour A', 200, 3, 180, 3, 60],          // sitio anterior, 90 %
+            ['Tour con rangos', 400, 6, 40, 6, 2160], // mostrador, código sobre el base
+        ], $lineas);
+    }
+
+    /**
      * Cuenta regresiva del apartado: 5 minutos desde que se aparta, el estado lo
      * da el servidor, liberar devuelve los lugares y al vencer deja de estar vigente.
      */
