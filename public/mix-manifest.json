@@ -1,10 +1,10 @@
 {
-    "/js/app.js": "/js/app.js?id=8694c7f7948c19946e659780c698b013",
-    "/js/pos.js": "/js/pos.js?id=32548dd70736d444ea897fc3fb0d13a5",
-    "/js/tienda.js": "/js/tienda.js?id=80ea072b839aad84521c264b1ddb105a",
-    "/css/tienda.css": "/css/tienda.css?id=13512cf48288a94ac328e9a310534008",
-    "/css/pos.css": "/css/pos.css?id=544b229d9e74009ab1666b7d1744d1e0",
-    "/css/app.css": "/css/app.css?id=68b329da9893e34099c7d8ad5cb9c940",
+    "/js/app.js": "/js/app.js?id=33a60f6063ec32edd3fae4d436fa9b1c",
+    "/js/pos.js": "/js/pos.js?id=45155eefd7223ac8cb1bd886661d73f0",
+    "/js/tienda.js": "/js/tienda.js?id=9654f8264f7f0cf5ea5217e665d4cb6a",
     "/js/pantalla.js": "/js/pantalla.js?id=450e51965789e80e19c5cd40f16762a5",
-    "/css/pantalla.css": "/css/pantalla.css?id=5e115dc1e848f948db5e0a58a4209b4c"
+    "/css/pantalla.css": "/css/pantalla.css?id=5e115dc1e848f948db5e0a58a4209b4c",
+    "/css/tienda.css": "/css/tienda.css?id=92b13e211e0616defb74d8107775f6dc",
+    "/css/pos.css": "/css/pos.css?id=167332725771a515fd0f2a74328ec5bb",
+    "/css/app.css": "/css/app.css?id=68b329da9893e34099c7d8ad5cb9c940"
 }
